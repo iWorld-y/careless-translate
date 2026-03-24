@@ -261,5 +261,42 @@ MVP 上线后，重点观察以下指标：
 
 ---
 
+## 12. 本地安装与测试
+
+### 12.1 本地运行
+
+1. 安装依赖：`pnpm install`
+2. 构建扩展：`pnpm build`
+3. 在 Chrome 打开 `chrome://extensions`
+4. 开启“开发者模式”
+5. 点击“加载已解压的扩展程序”，选择 `.output/chrome-mv3`
+
+### 12.2 基础配置
+
+在 Options 页面至少配置以下字段：
+
+- `API Key`
+- `LLM Endpoint`
+- `模型`
+
+默认 `LLM Endpoint` 为 OpenAI Chat Completions 接口；也支持兼容 OpenAI 协议的自定义端点，例如：
+
+`https://api.longcat.chat/openai/v1/chat/completions`
+
+### 12.3 自动化验证
+
+- 单元测试：`pnpm vitest`
+- 类型检查：`pnpm exec tsc --noEmit`
+- E2E：`pnpm playwright test tests/e2e/replacement.spec.ts`
+
+当前 E2E 会验证以下主链路：
+
+- 中文正文被替换为英文 token
+- 悬浮 token 后出现 tooltip
+- 点击“原文模式”后无需刷新即可恢复中文
+- `pre/code` 区域不会被替换
+
+---
+
 如果你愿意，我下一步可以直接把这版再整理成更像正式 PRD 的格式：
 **背景 / 目标 / 用户故事 / 功能需求 / 技术约束 / 验收标准**。
