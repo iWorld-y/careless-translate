@@ -52,6 +52,8 @@ async function configureExtension(page: Page, extensionId: string): Promise<void
   await page.getByLabel("API Key").fill("test-api-key");
   await page.getByLabel("LLM Endpoint").fill(API_ENDPOINT);
   await page.getByLabel("模型").fill("gpt-4o-mini");
+  await page.getByRole("button", { name: "保存设置" }).click();
+  await expect(page.getByRole("status")).toContainText("设置已保存");
 }
 
 test("restores original text without reload", async () => {
