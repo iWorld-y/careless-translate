@@ -172,6 +172,7 @@ export default function App() {
                   <input
                     aria-label="API Key"
                     autoComplete="off"
+                    className="brutal-control"
                     disabled={isSaving}
                     id={apiKeyInputId}
                     onChange={(event) => {
@@ -183,7 +184,7 @@ export default function App() {
                   />
                   <button
                     aria-label={isApiKeyVisible ? "隐藏密钥" : "显示密钥"}
-                    className="options-field__trailing-action"
+                    className="brutal-btn options-field__trailing-action"
                     disabled={isSaving}
                     onClick={() => {
                       setIsApiKeyVisible((currentValue: boolean) => !currentValue);
@@ -202,6 +203,7 @@ export default function App() {
                   </label>
                   <input
                     aria-label="LLM Endpoint"
+                    className="brutal-control"
                     disabled={isSaving}
                     id={endpointInputId}
                     onChange={(event) => {
@@ -219,6 +221,7 @@ export default function App() {
                   </label>
                   <input
                     aria-label="模型"
+                    className="brutal-control"
                     disabled={isSaving}
                     id={modelInputId}
                     list="careless-translate-models"
@@ -260,6 +263,7 @@ export default function App() {
                 </label>
                 <textarea
                   aria-label="域名黑名单"
+                  className="brutal-control"
                   disabled={isSaving}
                   id={blacklistInputId}
                   onChange={(event) => {
@@ -296,7 +300,7 @@ export default function App() {
 
           <div className="options-page__actions">
             <button
-              className="options-page__action options-page__action--secondary"
+              className="brutal-btn options-page__action options-page__action--secondary"
               disabled={!hasUnsavedChanges || isSaving}
               onClick={handleReset}
               type="button"
@@ -304,7 +308,7 @@ export default function App() {
               取消更改
             </button>
             <button
-              className="options-page__action options-page__action--primary"
+              className="brutal-btn options-page__action options-page__action--primary"
               disabled={!hasUnsavedChanges || isSaving}
               onClick={() => {
                 void handleSave();
