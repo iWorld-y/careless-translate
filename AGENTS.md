@@ -1,182 +1,119 @@
-# 仓库规范
+# Careless Translate — Agent Instructions
 
 ## 目的
 
-该仓库是一个名为 `Careless Translate` 的 WXT 浏览器扩展。  
-其功能是在中文页面中混合插入英文词汇，同时保留 DOM 结构，并支持快速还原。  
-请将本文档作为在此仓库中工作的编码代理的操作指南。
+`Careless Translate`（粗心 Translate）是一个 WXT 浏览器扩展（Manifest V3）。在中文页面正文中按难度与密度混合插入英文词汇，保留 DOM 结构，支持一键还原原文。本文档是编码代理在本仓库工作的操作指南。
 
-## 规范来源
+## Build & Run
 
-- 仓库本地 `AGENTS.md`：此前不存在此文件。
-- Cursor 规则：未发现 `.cursorrules` 文件或 `.cursor/rules/` 目录。
-- Copilot 规则：未发现 `.github/copilot-instructions.md` 文件。
-- 团队约定：与用户沟通使用中文。
-- 团队约定：将计划和项目文档保存在 `docs/` 目录下。
+```bash
+pnpm install          # 安装依赖（pnpm 12；构建脚本白名单在 pnpm-workspace.yaml）
+pnpm dev              # 开发模式（WXT dev，自动打开带扩展的浏览器）
+pnpm build            # 生产构建，产物在 .output/chrome-mv3/
+pnpm zip              # 打包扩展分发压缩包
+```
 
-## 技术栈与结构
+本地加载调试：Chrome 打开 `chrome://extensions` → 开启开发者模式 → 「加载已解压的扩展程序」选择 `.output/chrome-mv3`。
 
-- 包管理器：`pnpm`
-- 语言：TypeScript，启用 `strict: true`
-- 用户界面：React 19（位于 `entrypoints/popup/` 和 `entrypoints/options/`）
-- 扩展框架：WXT
-- 单元测试：Vitest
-- 端到端测试（E2E）：Playwright
-- `entrypoints/background.ts`：后台脚本引导
-- `entrypoints/content.ts`：内容脚本引导与页面生命周期绑定
-- `src/background/`：消息路由、缓存、模型协调
-- `src/config/`：默认配置与存储助手
-- `src/content/`：页面检测、扫描、替换、还原、悬浮提示、DOM 变动处理
-- `src/domain/`：共享领域类型
-- `src/llm/`：Prompt 构建器、API 客户端、解析器
-- `src/shared/`：类型化的运行时消息契约
-- `tests/unit/`：Vitest 单元测试与组件测试
-- `tests/e2e/`：Playwright 扩展测试与测试夹具
-- `docs/`：计划与产品文档
+## Testing
 
-## 安装、构建与运行
+仓库未配置 ESLint/Prettier/Biome，静态分析关卡是 TypeScript 类型检查。
 
-- 安装依赖：`pnpm install`
-- 开发模式：`pnpm dev`
-- 生产构建：`pnpm build`
-- 打包扩展：`pnpm zip`
+```bash
+pnpm exec tsc --noEmit                # 类型检查（等效 lint）
+pnpm test                             # 全部单元/组件测试（Vitest）
+pnpm exec vitest run tests/unit/parser.test.ts            # 单个测试文件
+pnpm exec vitest run tests/unit/parser.test.ts -t "drops invalid replacement items"  # 按名称
+pnpm test:e2e                         # Playwright E2E
+pnpm exec playwright test tests/e2e/replacement.spec.ts -g "restores original text"  # 单个 E2E
+```
 
-## 代码检查、类型检查与测试命令
+提交前验证顺序（先窄后宽）：`tsc --noEmit` → 改动相关的 vitest 文件 → E2E 敏感变更跑对应 spec → 改入口点/清单/打包逻辑后 `pnpm build`。
 
-当前仓库未配置专用的 ESLint、Prettier、Biome 或 Ruff。  
-目前的静态分析关卡是 TypeScript 类型检查。
+## Project Structure
 
-- 当前等效 lint 命令：`pnpm exec tsc --noEmit`
-- 所有单元测试：`pnpm test`
-- 单元测试监听模式：`pnpm test:watch`
-- 所有 E2E 测试：`pnpm test:e2e`
-- 完整扩展构建：`pnpm build`
+```
+entrypoints/
+├── background.ts     # 后台脚本引导
+├── content.ts        # 内容脚本引导与页面生命周期绑定
+├── popup/            # 弹窗 UI（React）：App.tsx + popup.css（380px，neobrutalism）
+└── options/          # 设置页 UI（React）：App.tsx + app.css
+src/
+├── background/       # 消息路由、缓存、模型调用协调（逻辑禁止下沉到内容脚本）
+├── config/           # 默认配置与 chrome.storage.local 存取助手
+├── content/          # 页面检测、扫描、替换、还原、悬浮提示、MutationObserver
+├── domain/           # 共享领域类型（types.ts）
+├── llm/              # Prompt 构建器、API 客户端、解析器
+├── shared/           # 类型化运行时消息契约（message.ts）
+└── ui/               # popup 与 options 共享的 CSS（brutalism.css 设计令牌）
+tests/
+├── unit/             # Vitest 单元与组件测试（jsdom）
+└── e2e/              # Playwright 扩展测试
+docs/                 # 计划、产品文档、设计原型快照（prototypes/）
+openspec/             # OpenSpec 变更管理：changes/（活跃+archive）、specs/（主 spec）
+```
 
-## 运行单个测试
+## Code Style
 
-- 单个 Vitest 文件：`pnpm exec vitest run tests/unit/parser.test.ts`
-- 按名称运行单个 Vitest 测试：`pnpm exec vitest run tests/unit/parser.test.ts -t "drops invalid replacement items"`
-- 单个 React/jsdom 文件：`pnpm exec vitest run tests/unit/settings-form.test.tsx`
-- 单个 Playwright 文件：`pnpm exec playwright test tests/e2e/replacement.spec.ts`
-- 按标题运行单个 Playwright 测试：`pnpm exec playwright test tests/e2e/replacement.spec.ts -g "restores original text without reload"`
-- 列出 Playwright 测试（不运行）：`pnpm exec playwright test tests/e2e/replacement.spec.ts --list`
+- TypeScript `strict: true`；导出函数显式标注参数与返回类型，关键局部变量宜显式标注。
+- 双引号、分号、多行对象/数组尾随逗号；优先简短命名函数；函数内用空行分隔逻辑步骤。
+- 导入顺序：Node 内置（Node 端代码加 `node:` 前缀）→ 外部包 → 内部模块，组间空行；类型导入用 `import type`；保留相对路径，不引入别名。
+- 命名：组件/接口/类型 `PascalCase`，函数/变量 `camelCase`，顶层常量与消息标识符 `UPPER_SNAKE_CASE`（如 `REQUEST_REPLACEMENTS_MESSAGE`）；注入的 DOM 类名/ID/data 属性加 `careless-translate-` 前缀。
+- 领域契约用 `interface` + 字符串字面量联合；不受信输入用 `unknown` + 守卫收窄；避免 `any`；返回默认值或持久化设置时克隆可变对象。
 
-## 完成前的推荐验证步骤
+### 示例（节选自 src/config/storage.ts）
 
-优先运行最窄范围的检查，必要时再逐步扩大。
+```typescript
+export async function updateSettings(
+  partialSettings: Partial<ExtensionSettings>,
+): Promise<ExtensionSettings> {
+  const currentSettings: ExtensionSettings = await loadSettings();
+  const nextSettings: ExtensionSettings = {
+    ...currentSettings,
+    ...partialSettings,
+    domainBlacklist: partialSettings.domainBlacklist ?? currentSettings.domainBlacklist,
+  };
 
-1. `pnpm exec tsc --noEmit`
-2. `pnpm exec vitest run <被修改的测试文件>`
-3. 若涉及 E2E 敏感变更，运行：`pnpm exec playwright test <被修改的 spec 文件>`
-4. 在修改入口点、清单或打包逻辑后，运行：`pnpm build`
+  await saveSettings(nextSettings);
 
-多文件变更后的全面终检命令：
-
-- `pnpm exec tsc --noEmit`
-- `pnpm test`
-- `pnpm test:e2e`
-- `pnpm build`
+  return nextSettings;
+}
+```
 
 ## 架构预期
 
-- 将模型调用、缓存和请求协调逻辑保留在 `src/background/` 中，**不要**放在内容脚本中。
-- 内容脚本应专注于 DOM 扫描、文本替换、还原以及基于消息驱动的页面更新。
-- 消息载荷与消息守卫逻辑应放在 `src/shared/message.ts` 中。
-- 可复用的领域契约应放在 `src/domain/types.ts` 中。
-- 持久化设置应保存在 `chrome.storage.local` 中，并在必要时提供便于测试的回退机制。
+- 模型调用、缓存、请求协调只放 `src/background/`；内容脚本只做 DOM 扫描、替换、还原和消息驱动的页面更新。
+- 消息载荷与守卫放 `src/shared/message.ts`；领域契约放 `src/domain/types.ts`。
+- 持久化设置存 `chrome.storage.local`，保留便于测试的内存回退（见 `src/config/storage.ts`）。
+- popup 即时生效：每次更改经 `updateSettings` 立即持久化，页面模式经 `broadcastSetPageMode` 广播；options 是草稿/保存状态机（取消更改回滚到已存配置）。
+- UI 视觉走 neobrutalism 令牌体系（`src/ui/brutalism.css`），改动样式优先复用令牌而非新造色值；设计基准快照在 `docs/prototypes/cuixin-translate-ui.html`。
 
-## 导入规范
+## 错误处理与 DOM 安全
 
-- 所有地方均使用 ES 模块语法。
-- 按以下顺序分组导入：Node 内置模块 → 外部包 → 内部模块。
-- 当存在多个导入组时，用空行分隔各组。
-- 在 Playwright 及其他 Node 端代码中，为 Node 内置模块添加 `node:` 前缀。
-- 类型导入优先使用 `import type`。
-- 保留相对路径，除非仓库已采用别名系统，否则不要引入别名。
-
-## 代码格式化
-
-- 遵循现有风格：双引号、分号、多行对象/数组/调用中的尾随逗号。
-- 优先使用简短命名函数，而非密集的內联抽象。
-- 在函数内部用空行分隔逻辑步骤。
-- 保持 JSX 简洁；除非能显著减少重复，否则避免使用复杂模式。
-- 引入新本地模式前，优先匹配周围文件的风格。
-
-## TypeScript 与类型
-
-- 保持 `strict` TypeScript 兼容性。
-- 导出函数需显式标注参数与返回类型。
-- 当有助于可读性或类型收窄时，重要局部变量应显式标注类型。
-- 领域契约优先使用 `interface` 与字符串字面量联合类型。
-- 不受信任的外部输入使用 `unknown`，并通过守卫函数进行类型收窄。
-- 除非绝对必要且有充分理由，否则避免使用 `any`。
-- 返回默认值或持久化设置时，克隆可变数组与对象。
-
-## 命名约定
-
-- React 组件、接口、导出类型使用 `PascalCase`。
-- 函数、辅助方法、变量使用 `camelCase`。
-- 顶层常量与消息标识符使用 `UPPER_SNAKE_CASE`。
-- 使用与行为相关的描述性名称，而非实现细节。
-- 浏览器消息常量应明确命名，例如 `REQUEST_REPLACEMENTS_MESSAGE`。
-- 尽可能为注入的 DOM 类名、ID 和 data 属性添加 `careless-translate-` 前缀。
-
-## 错误处理
-
-- 当上游 API 或解析契约失败时，抛出 `Error` 对象。
-- 在异步边界（如消息路由器）捕获错误，并将其转换为安全的响应载荷。
-- 核心流程中不应静默吞没错误，除非有明确且安全的回退策略。
-- 对于格式错误的 LLM 输出，应清理为空替换列表，而非导致页面崩溃。
-- 对 DOM 操作采用“失败开放”策略：若无法安全应用替换，则保持原内容不变。
-
-## 异步与副作用
-
-- 优先使用 `async`/`await`，而非嵌套 Promise 链。
-- 若有意触发 Promise 但不等待其完成，请使用 `void` 前缀。
-- 将副作用保持在入口点与协调层附近。
-- 尽可能使解析与转换辅助函数保持无副作用。
-
-## DOM 与内容脚本安全
-
-- 不要使用 `innerHTML` 重写文章内容。
-- 优先使用 `Text`、`TreeWalker`、`DocumentFragment`、`textContent` 和 `dataset`。
-- 尽可能保留原始 DOM 层级结构。
-- 跳过忽略区域，如 `a`、`code`、`input`、`pre`、`script`、`style`、`textarea`、隐藏内容以及 `contenteditable` 区域。
-- 使用“最长匹配优先”的替换顺序，防止短匹配破坏长匹配。
-- 使用专用宿主与 `ShadowRoot` 隔离注入的悬浮提示样式。
-
-## React UI 约定
-
-- 使用函数组件。
-- 保持弹窗与选项表单由状态控制。
-- 在 `useEffect` 中加载持久化设置。
-- 使用小型辅助函数进行显示到存储的转换，例如黑名单文本域解析。
-- 仅在能澄清派生状态或避免重复格式化工作时使用 `useMemo`。
+- 上游 API/解析契约失败抛 `Error`；异步边界（消息路由器）捕获并转为安全响应载荷；核心流程不静默吞错。
+- 格式错误的 LLM 输出清理为空替换列表，不让页面崩溃；DOM 操作"失败开放"：无法安全替换时保持原文。
+- 禁止 `innerHTML` 重写内容；用 `Text`/`TreeWalker`/`DocumentFragment`/`textContent`/`dataset`；保留 DOM 层级；跳过 `a`/`code`/`input`/`pre`/`script`/`style`/`textarea`/隐藏/`contenteditable` 区域；替换按"最长匹配优先"；悬浮提示用专用宿主 + `ShadowRoot` 隔离。
 
 ## 测试约定
 
-- 单元与组件测试放在 `tests/unit/`。
-- 浏览器流程测试放在 `tests/e2e/`。
-- 使用 `describe` 与 `it`，测试名称应聚焦于行为。
-- 对于 DOM 或 React 测试，必要时添加 `// @vitest-environment jsdom`。
-- 使用 `@testing-library/react` 与 `@testing-library/jest-dom` 进行 UI 断言。
-- 当模块初始化顺序重要时，使用 `vi.mock` 与 `vi.hoisted`。
-- 保持测试夹具最小化且贴近真实场景。
-- 在 E2E 测试中，拦截模型端点，而非调用真实外部 API。
+- 单元与组件测试放 `tests/unit/`，浏览器流程放 `tests/e2e/`；`describe`/`it` 命名聚焦行为。
+- DOM/React 测试加 `// @vitest-environment jsdom`；用 `@testing-library/react` + `@testing-library/jest-dom`；模块初始化顺序重要时用 `vi.mock` + `vi.hoisted`。
+- popup 控件断言用角色查询（`role="switch"`、`role="radiogroup"`/`radio`、`aria-checked`），不要依赖原生 checkbox/select 形态。
+- E2E 拦截模型端点，不调用真实外部 API。
 
-## 扩展特定约定
+## OpenSpec 工作流
 
-- 后台代码负责缓存与替换请求协调。
-- 内容脚本应通过类型化运行时消息请求替换。
-- 选项与弹窗 UI 应更新持久化设置，而非创建不一致的本地状态。
-- 当设置变更时，复用现有的存储与消息传递流程。
-- 保持新功能符合 Manifest V3 与 WXT 入口点预期。
+- 规划变更用 `openspec` CLI（schema: spec-driven）：`openspec new change` → 依次写 proposal/specs/design/tasks → `/opsx-apply` 实施 → `/opsx-archive` 归档（归档前同步 delta 到 `openspec/specs/` 主 spec）。
+- 行为级改动应同步更新 `openspec/specs/` 对应能力的 spec。
 
 ## 文档与代理行为
 
-- 使用中文响应用户。
-- 将新计划、设计笔记等文档放在 `docs/` 下。
-- 实现计划放在 `docs/plans/` 下。
-- 除非实际运行 `pnpm exec tsc --noEmit` 或配置了真实 linter，否则不要声称 lint 通过。
-- 除非运行了相关命令，否则不要声称测试通过。
-- 优先提交小型、可审查的变更，并保留当前架构边界。
+- 与用户沟通、文档正文使用中文；提交信息遵循 Conventional Commits（type/scope 英文，描述中文）。
+- 新计划放 `docs/plans/`；设计原型快照放 `docs/prototypes/`。
+- 未实际运行命令，不得声称 lint/测试通过。
+
+## Boundaries
+
+- ✅ **Always do:** 提交前跑 `pnpm exec tsc --noEmit` 与相关测试；保持架构边界（模型调用不下沉内容脚本）；匹配周围文件既有风格。
+- ⚠️ **Ask first:** 新增依赖；改 `src/shared/message.ts` 消息契约或 `src/domain/types.ts` 领域类型；改清单/入口点结构；改 `src/ui/brutalism.css` 共享令牌。
+- 🚫 **Never do:** 提交密钥或 API Key（Options 页的 API Key 只存浏览器本地）；用 `innerHTML` 重写文章内容；覆盖 `docs/prototypes/` 原型快照。
