@@ -80,13 +80,18 @@ export async function updateSettings(
 }
 ```
 
+## 设计规范
+
+- 所有 UI 页面统一使用新粗野主义（neobrutalism）设计风格：3px 粗墨描边、无模糊偏移硬投影、高饱和撞色块、大号粗体无衬线字、hover 抬起 / active 回压的位移反馈。
+- 视觉实现必须复用 `src/ui/brutalism.css` 的设计令牌（色板、描边、投影、焦点环、字体），不新造色值；新控件先看令牌里有没有可复用的类。
+- 设计基准是 OpenDesign 产出的原型快照 `docs/prototypes/cuixin-translate-ui.html`（popup 与 options 两页）。做新的 UI 或调整布局前，先对照该原型；原型未覆盖的新页面/新控件，按同一令牌体系延伸，不要引入别的风格。
+
 ## 架构预期
 
 - 模型调用、缓存、请求协调只放 `src/background/`；内容脚本只做 DOM 扫描、替换、还原和消息驱动的页面更新。
 - 消息载荷与守卫放 `src/shared/message.ts`；领域契约放 `src/domain/types.ts`。
 - 持久化设置存 `chrome.storage.local`，保留便于测试的内存回退（见 `src/config/storage.ts`）。
 - popup 即时生效：每次更改经 `updateSettings` 立即持久化，页面模式经 `broadcastSetPageMode` 广播；options 是草稿/保存状态机（取消更改回滚到已存配置）。
-- UI 视觉走 neobrutalism 令牌体系（`src/ui/brutalism.css`），改动样式优先复用令牌而非新造色值；设计基准快照在 `docs/prototypes/cuixin-translate-ui.html`。
 
 ## 错误处理与 DOM 安全
 
