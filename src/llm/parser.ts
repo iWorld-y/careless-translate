@@ -48,6 +48,11 @@ function isValidReplacementItem(item: unknown, paragraphText: string): item is R
     return false;
   }
 
+  // target 必须是英文词汇（拉丁字母与常见连字符/空格），防止模型用中文词替换中文词。
+  if (!/^[A-Za-z][A-Za-z'’\- ]*$/.test(target)) {
+    return false;
+  }
+
   return true;
 }
 

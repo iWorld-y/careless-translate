@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Careless Translate 手动测试页</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #1f2328;
+        --muted: #57606a;
+        --line: #d0d7de;
+        --soft: #f6f8fa;
+      }
+
+      body {
+        margin: 0;
+        font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+        color: var(--ink);
+        background: #fff;
+        line-height: 1.8;
+      }
+
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 32px 24px 64px;
+      }
+
+      h1 {
+        font-size: 28px;
+        border-bottom: 2px solid var(--line);
+        padding-bottom: 12px;
+      }
+
+      h2 {
+        font-size: 20px;
+        margin-top: 40px;
+      }
+
+      blockquote {
+        margin: 16px 0;
+        padding: 12px 20px;
+        border-left: 4px solid var(--line);
+        background: var(--soft);
+        color: var(--muted);
+      }
+
+      pre {
+        padding: 16px;
+        background: var(--soft);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        overflow-x: auto;
+      }
+
+      code {
+        background: var(--soft);
+        padding: 2px 6px;
+        border-radius: 4px;
+        border: 1px solid var(--line);
+      }
+
+      .meta {
+        color: var(--muted);
+        font-size: 14px;
+      }
+
+      .legend {
+        font-size: 14px;
+        color: var(--muted);
+        background: var(--soft);
+        border: 1px dashed var(--line);
+        border-radius: 6px;
+        padding: 12px 16px;
+      }
+
+      .skip-zone {
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 4px 16px 16px;
+        margin: 16px 0;
+      }
+
+      .skip-zone > h3 {
+        font-size: 15px;
+        color: var(--muted);
+      }
+
+      [contenteditable="true"] {
+        min-height: 48px;
+        border: 1px dashed var(--line);
+        border-radius: 6px;
+        padding: 8px 12px;
+        outline: none;
+      }
+
+      button {
+        font-size: 15px;
+        padding: 8px 20px;
+        border: 1px solid var(--ink);
+        border-radius: 6px;
+        background: var(--soft);
+        cursor: pointer;
+      }
+
+      button:hover {
+        background: #eaeef2;
+      }
+
+      #dynamic-list li {
+        margin: 8px 0;
+      }
+
+      footer {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 16px 24px 48px;
+        color: var(--muted);
+        font-size: 13px;
+        border-top: 1px solid var(--line);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <article>
+        <h1>无意义的坚持，是成年人最贵的成本</h1>
+
+        <p class="meta">
+          本页用于手动验证 Careless Translate 的词汇替换行为。建议先在 popup 中开启插件，
+          并在设置页配置好模型与 API Key，然后刷新本页观察效果。
+        </p>
+
+        <p>
+          很多人误以为坚持本身就是美德，却忽略了方向的重要性。一位优秀的工程师在排查线上故障时，
+          不会盲目重试，而是先收集证据，缩小范围，再验证假设。这种缜密的思维方式，
+          恰恰是初学者与资深从业者之间最显著的差距。
+        </p>
+
+        <p>
+          阅读也是如此。逐字逐句地啃一本过时的教材，效率远低于带着问题去查阅权威资料。
+          聪明的学习者会主动构造场景：先提出一个模糊的问题，再逐步把它拆解成可以验证的小步骤，
+          最后用实验来确认答案。整个过程中，好奇心是最持久的驱动力。
+        </p>
+
+        <blockquote>
+          教育的本质不是灌输知识，而是点燃火焰；真正的理解，来自亲手把复杂的事物拆开再装回去。
+        </blockquote>
+
+        <h2>清单：高效调试的三个习惯</h2>
+        <ul>
+          <li>先复现问题，再动手修改；无法稳定复现的缺陷，往往隐藏着更深的原因。</li>
+          <li>保留现场，记录日志；临时变量和随意的补丁会让后续排查变得更加困难。</li>
+          <li>一次只改一个变量，改完立刻验证，避免把多个修改混在一起导致归因失败。</li>
+        </ul>
+
+        <h2>应当保持原样的内容</h2>
+        <p>
+          下面的元素里包含品牌、数字与联系方式：这台 iPhone 发布于 2024 年 9 月，
+          售价 7999 元；反馈请发送邮件到 support@example.com，或者访问
+          <a href="https://example.com/docs">官方文档站点</a> 查看更多细节。
+          顺带一提，行内代码 <code>const answer = 42</code> 也应该保持原样。
+        </p>
+
+        <div class="skip-zone">
+          <h3>以下三个区域整体不应被替换（a / pre / 隐藏）</h3>
+          <pre>
+function shouldNotReplace(text) {
+  // pre 区域内的中文注释与代码都应保持原样
+  return text.trim().length > 0;
+}</pre>
+          <p style="display: none">这是一段隐藏文字，content script 不应扫描到它。</p>
+          <p aria-hidden="true">这一段标记了 aria-hidden，也不应被扫描替换。</p>
+        </div>
+
+        <div class="skip-zone">
+          <h3>可编辑区域不应被替换</h3>
+          <div contenteditable="true">请在这里随意输入文字，contenteditable 区域应始终保持原样。</div>
+        </div>
+
+        <h2>动态内容测试</h2>
+        <p>
+          点击按钮后会向正文追加新段落，用于验证 MutationObserver 能否捕获并替换动态插入的内容。
+        </p>
+        <button id="add-paragraph" type="button">添加一段新文字</button>
+        <ul id="dynamic-list"></ul>
+
+        <h2>长段落（观察密度与缓存）</h2>
+        <p>
+          现代软件系统的复杂性主要来源于状态的爆炸式增长：每一次用户交互、每一条后台消息、
+          每一个定时任务，都可能改变系统的内部状态。当状态的数量超过人类可以直接推理的范围时，
+          我们就需要借助工具与纪律来维持秩序。版本控制、自动化测试、代码评审与持续集成，
+          本质上都是在为失控的可能性设置防线。团队规模越大，协作的摩擦成本越高，
+          简洁而一致的约定就越显珍贵。与其追求花哨的技术方案，不如踏实地把基础流程打磨顺畅，
+          让每一位新成员都能在短时间内理解系统的全貌，并安全地做出自己的第一处修改。
+        </p>
+      </article>
+    </main>
+
+    <footer>
+      这段文字位于 article 标签之外，属于正文根的兄弟节点，不会被 detectPageRoot 选中，也不应被替换。
+    </footer>
+
+    <script>
+      const TEMPLATES = [
+        "这是一条动态插入的段落：当灵感降临的时候，请立刻把它记录下来，因为记忆的可靠程度远比我们预期的要低。",
+        "第二条动态消息：性能优化应当以测量为前提，凭直觉调整参数往往只会让问题变得更加隐蔽。",
+      ];
+      let dynamicIndex = 0;
+
+      document.getElementById("add-paragraph").addEventListener("click", () => {
+        const listItem = document.createElement("li");
+        listItem.textContent = TEMPLATES[dynamicIndex % TEMPLATES.length];
+        dynamicIndex += 1;
+        document.getElementById("dynamic-list").appendChild(listItem);
+      });
+    </script>
+  </body>
+</html>

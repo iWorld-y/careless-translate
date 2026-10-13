@@ -27,6 +27,60 @@ body {
   border-bottom: 3px solid var(--brutal-fg);
 }
 
+.popup__head-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.popup__settings-btn {
+  flex: none;
+  padding: 6px 12px;
+  font-size: var(--brutal-text-xs);
+  background: var(--brutal-surface);
+}
+
+.popup__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 20px;
+  background: var(--brutal-danger);
+  color: #ffffff;
+  border-bottom: 3px solid var(--brutal-fg);
+}
+
+.popup__error-text {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--brutal-text-xs);
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.popup__error-action {
+  flex: none;
+  padding: 4px 10px;
+  font-size: var(--brutal-text-xs);
+  font-weight: 800;
+  font-family: var(--brutal-font-body);
+  color: var(--brutal-fg);
+  background: var(--brutal-surface);
+  border: 2px solid var(--brutal-fg);
+  border-radius: var(--brutal-radius-sm);
+  box-shadow: 2px 2px 0 var(--brutal-fg);
+  cursor: pointer;
+}
+
+.popup__error-action:hover {
+  background: var(--brutal-surface-warm);
+}
+
+.popup__error-action:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+
 .popup__aa-mark {
   width: 44px;
   height: 44px;

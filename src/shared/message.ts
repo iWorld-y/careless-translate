@@ -8,6 +8,7 @@ import type {
 export const TOGGLE_ORIGINAL_MODE_MESSAGE: string = "careless-translate:toggle-original-mode";
 export const SET_PAGE_MODE_MESSAGE: string = "careless-translate:set-page-mode";
 export const REQUEST_REPLACEMENTS_MESSAGE: string = "careless-translate:request-replacements";
+export const TEST_CONNECTION_MESSAGE: string = "careless-translate:test-connection";
 
 export type PageMode = "mixed" | "original";
 
@@ -48,6 +49,52 @@ export interface ReplacementRequestMessage {
 
 export interface ReplacementResponse {
   paragraphs: ParagraphReplacement[];
+  error?: string;
+}
+
+export interface TestConnectionRequest {
+  apiEndpoint: string;
+  apiKey: string;
+  model: string;
+}
+
+export interface TestConnectionMessage {
+  type: typeof TEST_CONNECTION_MESSAGE;
+  payload: TestConnectionRequest;
+}
+
+export type TestConnectionErrorCode = "invalid-key" | "unreachable";
+
+export interface TestConnectionResponse {
+  ok: boolean;
+  errorCode?: TestConnectionErrorCode;
+  error?: string;
+}
+
+export function createTestConnectionMessage(
+  payload: TestConnectionRequest,
+): TestConnectionMessage {
+  return {
+    type: TEST_CONNECTION_MESSAGE,
+    payload,
+  };
+}
+
+export function isTestConnectionMessage(value: unknown): value is TestConnectionMessage {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const candidate: Partial<TestConnectionMessage> = value as Partial<TestConnectionMessage>;
+
+  return (
+    candidate.type === TEST_CONNECTION_MESSAGE &&
+    typeof candidate.payload === "object" &&
+    candidate.payload !== null &&
+    typeof (candidate.payload as TestConnectionRequest).apiEndpoint === "string" &&
+    typeof (candidate.payload as TestConnectionRequest).apiKey === "string" &&
+    typeof (candidate.payload as TestConnectionRequest).model === "string"
+  );
 }
 
 export function createReplacementRequestMessage(

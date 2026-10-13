@@ -27,6 +27,9 @@ function buildSingleParagraphRequest(
   };
 }
 
+/** 同时在飞的模型请求数上限：防止一次大页面把服务商打挂或触发限流。 */
+const MAX_PARALLEL_MODEL_REQUESTS: number = 6;
+
 export function createReplacementService(
   options: ReplacementServiceOptions = {},
 ): ReplacementService {
@@ -46,44 +49,62 @@ export function createReplacementService(
     options.requestModel ??
     (async (request: ModelRequest): Promise<string> => requestReplacementModel(request));
 
+  async function resolveParagraph(
+    request: ReplacementRequest,
+    paragraph: ParagraphInput,
+    settings: { apiKey: string; apiEndpoint: string; model: string },
+  ): Promise<ParagraphReplacement> {
+    const cacheKey: string = buildParagraphCacheKey({
+      pageUrl: request.pageUrl,
+      paragraphText: paragraph.text,
+      difficulty: request.difficulty,
+      density: request.density,
+      model: request.model,
+    });
+    const cachedResult: ParagraphReplacement | null = await cacheRepository.get(cacheKey);
+
+    if (cachedResult) {
+      return cachedResult;
+    }
+
+    const rawResponse: string = await requestModel({
+      apiKey: settings.apiKey,
+      endpoint: settings.apiEndpoint,
+      model: settings.model || request.model,
+      prompt: buildReplacementPrompt(buildSingleParagraphRequest(request, paragraph)),
+    });
+    const parsedResponse: ReplacementResponse = parseReplacementResponse(rawResponse, [paragraph]);
+    const paragraphResult: ParagraphReplacement = parsedResponse.paragraphs[0] ?? {
+      paragraphId: paragraph.paragraphId,
+      replacements: [],
+    };
+
+    await cacheRepository.set(cacheKey, paragraphResult);
+
+    return paragraphResult;
+  }
+
   return {
     async getReplacements(request: ReplacementRequest): Promise<ReplacementResponse> {
-      const results: ParagraphReplacement[] = [];
       const settings = await loadReplacementSettings();
 
-      for (const paragraph of request.paragraphs) {
-        const cacheKey: string = buildParagraphCacheKey({
-          pageUrl: request.pageUrl,
-          paragraphText: paragraph.text,
-          difficulty: request.difficulty,
-          density: request.density,
-          model: request.model,
-        });
-        const cachedResult: ParagraphReplacement | null = await cacheRepository.get(cacheKey);
+      // 并发跑模型请求，但保持输入顺序回填结果，响应与段落一一对应。
+      const results: Array<ParagraphReplacement | null> = new Array(request.paragraphs.length).fill(null);
+      let nextIndex: number = 0;
 
-        if (cachedResult) {
-          results.push(cachedResult);
-          continue;
+      async function worker(): Promise<void> {
+        while (nextIndex < request.paragraphs.length) {
+          const index: number = nextIndex;
+          nextIndex += 1;
+          results[index] = await resolveParagraph(request, request.paragraphs[index]!, settings);
         }
-
-        const rawResponse: string = await requestModel({
-          apiKey: settings.apiKey,
-          endpoint: settings.apiEndpoint,
-          model: settings.model || request.model,
-          prompt: buildReplacementPrompt(buildSingleParagraphRequest(request, paragraph)),
-        });
-        const parsedResponse: ReplacementResponse = parseReplacementResponse(rawResponse, [paragraph]);
-        const paragraphResult: ParagraphReplacement = parsedResponse.paragraphs[0] ?? {
-          paragraphId: paragraph.paragraphId,
-          replacements: [],
-        };
-
-        await cacheRepository.set(cacheKey, paragraphResult);
-        results.push(paragraphResult);
       }
 
+      const workerCount: number = Math.min(MAX_PARALLEL_MODEL_REQUESTS, request.paragraphs.length);
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
       return {
-        paragraphs: results,
+        paragraphs: results as ParagraphReplacement[],
       };
     },
   };

@@ -1,13 +1,10 @@
 import { getDefaultSettings } from "./defaults";
+import { hasChromeStorage } from "./storage-env";
 import type { ExtensionSettings } from "../domain/types";
 
 const SETTINGS_KEY = "settings" as const;
 
 let memorySettings: ExtensionSettings = getDefaultSettings();
-
-function hasChromeStorage(): boolean {
-  return typeof chrome !== "undefined" && typeof chrome.storage?.local !== "undefined";
-}
 
 export async function loadSettings(): Promise<ExtensionSettings> {
   if (!hasChromeStorage()) {

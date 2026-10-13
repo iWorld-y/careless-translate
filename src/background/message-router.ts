@@ -1,8 +1,12 @@
 import { createReplacementService, type ReplacementService } from "./replacement-service";
+import { clearReplacementError, recordReplacementError } from "../config/diagnostics";
+import { testConnection } from "../llm/client";
 import {
   isReplacementRequestMessage,
+  isTestConnectionMessage,
   TOGGLE_ORIGINAL_MODE_MESSAGE,
   type ReplacementResponse,
+  type TestConnectionResponse,
 } from "../shared/message";
 
 export function registerMessageRouter(
@@ -19,19 +23,31 @@ export function registerMessageRouter(
       return false;
     }
 
+    if (isTestConnectionMessage(message)) {
+      void testConnection(message.payload).then((result: TestConnectionResponse) => {
+        sendResponse(result);
+      });
+
+      return true;
+    }
+
     if (!isReplacementRequestMessage(message)) {
       return false;
     }
 
     void replacementService
       .getReplacements(message.payload)
-      .then((response: ReplacementResponse) => {
+      .then(async (response: ReplacementResponse) => {
+        await clearReplacementError();
         sendResponse(response);
       })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
+        const errorMessage: string = error instanceof Error ? error.message : "Unknown error";
+
+        await recordReplacementError(errorMessage);
         sendResponse({
           paragraphs: [],
-          error: error instanceof Error ? error.message : "Unknown error",
+          error: errorMessage,
         });
       });
 

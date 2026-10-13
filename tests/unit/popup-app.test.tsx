@@ -41,6 +41,14 @@ vi.mock("../../src/shared/message", () => ({
   broadcastSetPageMode: broadcastSetPageModeMock,
 }));
 
+const loadReplacementErrorMock = vi.hoisted(() =>
+  vi.fn(async (): Promise<{ message: string; failedAt: number } | null> => null),
+);
+
+vi.mock("../../src/config/diagnostics", () => ({
+  loadReplacementError: loadReplacementErrorMock,
+}));
+
 import App from "../../entrypoints/popup/App";
 
 afterEach(() => {
@@ -48,6 +56,8 @@ afterEach(() => {
   broadcastSetPageModeMock.mockClear();
   loadSettingsMock.mockClear();
   updateSettingsMock.mockClear();
+  loadReplacementErrorMock.mockReset();
+  loadReplacementErrorMock.mockResolvedValue(null);
 });
 
 describe("Popup App", () => {
@@ -129,5 +139,35 @@ describe("Popup App", () => {
       expect(updateSettingsMock).toHaveBeenCalledWith({ enabled: false });
       expect(broadcastSetPageModeMock).toHaveBeenCalledWith("original");
     });
+  });
+
+  it("renders the settings entry button", async () => {
+    render(<App />);
+
+    expect(screen.getByRole("button", { name: "打开设置页" })).toBeInTheDocument();
+  });
+
+  it("shows an error banner when a replacement error was recorded", async () => {
+    loadReplacementErrorMock.mockResolvedValue({
+      message: "Model request failed with status 401",
+      failedAt: Date.now(),
+    });
+
+    render(<App />);
+
+    const banner = await screen.findByRole("status");
+
+    expect(banner).toHaveTextContent("API Key 无效或没有权限，请到设置页检查");
+    expect(screen.getByRole("button", { name: "前往设置修复" })).toBeInTheDocument();
+  });
+
+  it("hides the error banner when no error was recorded", async () => {
+    render(<App />);
+
+    await waitFor(() => {
+      expect(loadReplacementErrorMock).toHaveBeenCalled();
+    });
+
+    expect(screen.queryByRole("button", { name: "前往设置修复" })).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,18 @@
+{
+  "type": "design",
+  "designSystems": [],
+  "primaryDesignSystem": null,
+  "assets": {
+    "Options 设置页重设计": {
+      "versions": [
+        {
+          "path": "Options 设置页重设计.html",
+          "createdAt": "2026-10-13T07:34:59.449Z",
+          "status": "needs-review"
+        }
+      ]
+    }
+  },
+  "createdAt": "2026-10-13T07:34:59.450Z",
+  "updatedAt": "2026-10-13T07:34:59.450Z"
+}
