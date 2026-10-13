@@ -4,7 +4,7 @@
 
 - [x] 1.1 `src/shared/message.ts`：追加 `TEST_CONNECTION_MESSAGE` 常量、`TestConnectionMessage`（payload: `{ apiEndpoint, apiKey, model }`）、`TestConnectionResponse`（`{ ok: true } | { ok: false, errorCode: "invalid-key" | "unreachable", error: string }`）与 `isTestConnectionMessage` 守卫，不动既有消息。验证：`pnpm exec tsc --noEmit` 通过。
 - [x] 1.2 `src/llm/client.ts`：新增 `testConnection(request)`，发送 `max_tokens: 8` 的最小 chat completion；按 HTTP 状态映射 `invalid-key`（401/403）与 `unreachable`（其余失败）。验证：新增 `tests/unit/llm-client.test.ts`（mock fetch 覆盖成功、401、5xx 三分支）通过。
-- [ ] 1.3 `src/background/message-router.ts`：注册测试连接消息处理器，调用 `testConnection` 并安全响应。验证：单测覆盖路由分发（成功与失败路径）。
+- [x] 1.3 `src/background/message-router.ts`：注册测试连接消息处理器，调用 `testConnection` 并安全响应。验证：单测覆盖路由分发（成功与失败路径）。
 
 ## 2. options 页重构（方案 B 布局）
 

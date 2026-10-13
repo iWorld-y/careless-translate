@@ -13,6 +13,8 @@ const EXTENSION_PATH: string = join(PROJECT_ROOT, ".output/chrome-mv3");
 const ARTICLE_PATH: string = join(CURRENT_DIR, "fixtures/article.html");
 const API_ENDPOINT: string = "https://api.longcat.chat/openai/v1/chat/completions";
 
+const PNPM_CLI: readonly string[] = (process.env.PNPM_CLI ?? "pnpm").split(" ").filter(Boolean);
+
 async function createFixtureServer(): Promise<{ server: Server; url: string }> {
   const html: string = await readFile(ARTICLE_PATH, "utf8");
 
@@ -51,13 +53,42 @@ async function configureExtension(page: Page, extensionId: string): Promise<void
   await page.goto(`chrome-extension://${extensionId}/options.html`);
   await page.getByLabel("API Key").fill("test-api-key");
   await page.getByLabel("LLM Endpoint").fill(API_ENDPOINT);
-  await page.getByLabel("模型").fill("gpt-4o-mini");
+  await page.getByRole("combobox", { name: "模型" }).fill("gpt-4o-mini");
   await page.getByRole("button", { name: "保存设置" }).click();
   await expect(page.getByRole("status")).toContainText("设置已保存");
 }
 
-test("restores original text without reload", async () => {
-  execFileSync("pnpm", ["build"], { cwd: PROJECT_ROOT, stdio: "inherit" });
+/** 在页面上框选第一个 <p> 的部分文字（选区只覆盖段落一部分，验证整段处理）。 */
+async function selectFirstParagraph(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const paragraph: HTMLParagraphElement | null = document.querySelector("article p");
+    const textNode: Node | null = paragraph?.firstChild ?? null;
+
+    if (!paragraph || !textNode) {
+      throw new Error("fixture paragraph not found");
+    }
+
+    const range: Range = document.createRange();
+
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, 3);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+  });
+}
+
+async function clearSelection(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    window.getSelection()?.removeAllRanges();
+  });
+}
+
+async function pressAltA(page: Page): Promise<void> {
+  await page.keyboard.press("Alt+a");
+}
+
+test("replaces only the selected region and toggles with Alt+A", async () => {
+  execFileSync(PNPM_CLI[0]!, PNPM_CLI.slice(1).concat(["build"]), { cwd: PROJECT_ROOT, stdio: "inherit" });
 
   const { server, url } = await createFixtureServer();
   const userDataDir: string = await mkdtemp(join(tmpdir(), "careless-translate-e2e-"));
@@ -67,6 +98,7 @@ test("restores original text without reload", async () => {
   try {
     context = await chromium.launchPersistentContext(userDataDir, {
       channel: "chromium",
+      executablePath: process.env.CHROMIUM_PATH,
       args: [
         `--disable-extensions-except=${EXTENSION_PATH}`,
         `--load-extension=${EXTENSION_PATH}`,
@@ -83,7 +115,7 @@ test("restores original text without reload", async () => {
                 content: JSON.stringify({
                   paragraphs: [
                     {
-                      paragraphId: "p-002",
+                      paragraphId: "p-001",
                       replacements: [
                         {
                           source: "建议",
@@ -109,19 +141,39 @@ test("restores original text without reload", async () => {
     const articlePage: Page = await context.newPage();
 
     await articlePage.goto(url);
-    await expect(articlePage.locator("[data-cn]")).toHaveCount(1);
+
+    // 新交互：页面加载不自动替换；无框选按 Alt+A 也不生效。
+    await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
+    await pressAltA(articlePage);
+    await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
+
+    // 框选第一个段落的一部分 + Alt+A：整段替换，pre 区域不受影响。
+    await selectFirstParagraph(articlePage);
+    await pressAltA(articlePage);
+
+    await expect(articlePage.locator("article p [data-cn]")).toHaveCount(1);
+    await expect(articlePage.locator("article p [data-cn]")).toContainText("suggestion");
     await expect(articlePage.locator("pre [data-cn]")).toHaveCount(0);
+    await expect(articlePage.locator("h1 [data-cn]")).toHaveCount(0);
 
-    await articlePage.locator("[data-cn]").hover();
-    await expect(articlePage.locator("#careless-translate-tooltip-host")).toContainText("建议 -> suggestion");
-
-    const popupPage: Page = await context.newPage();
-
-    await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
-    await popupPage.getByRole("button", { name: "原文模式" }).click();
+    // 无新框选再按 Alt+A：区域内还原。
+    await clearSelection(articlePage);
+    await pressAltA(articlePage);
 
     await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
-    await expect(articlePage.locator("body")).toContainText("建议");
+    await expect(articlePage.locator("article p")).toContainText("建议");
+
+    // 再按：再次换词（区域记忆仍在）。
+    await pressAltA(articlePage);
+
+    await expect(articlePage.locator("article p [data-cn]")).toHaveCount(1);
+
+    // 再按：还原，回到原文。
+    await clearSelection(articlePage);
+    await pressAltA(articlePage);
+
+    await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
+    await expect(articlePage.locator("article p")).toContainText("建议");
   } finally {
     server.close();
 
