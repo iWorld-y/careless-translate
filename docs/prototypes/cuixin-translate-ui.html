@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>粗心 Translate · 新粗野主义 UI 重构原型</title>
+<style>
+/* design-systems/neobrutalism/tokens.css
+ * Structured token bindings for Neobrutalism.
+ * neo-brutalist design language with hard borders, offset shadows, and loud yellow emphasis.
+ */
+
+:root {
+  --bg: #fff4cf;
+  --surface: #fffaf0;
+  --surface-warm: #ffdca8;
+  --fg: #2a1810;
+  --fg-2: #593625;
+  --muted: #8a6652;
+  --meta: #d24b1f;
+  --border: #d9aa7a;
+  --border-soft: #efd0ab;
+  --accent: #d24b1f;
+  --accent-on: #ffffff;
+  --accent-hover: color-mix(in oklab, var(--accent), black 8%);
+  --accent-active: color-mix(in oklab, var(--accent), black 14%);
+  --success: #3d8f4f;
+  --warn: #f2a93b;
+  --danger: #b83a2f;
+  --font-display: Arial Black, Impact, sans-serif;
+  --font-body: Inter, system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 24px;
+  --text-2xl: 36px;
+  --text-3xl: 54px;
+  --text-4xl: 76px;
+  --leading-body: 1.52;
+  --leading-tight: 1.06;
+  --tracking-display: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --section-y-desktop: 96px;
+  --section-y-tablet: 68px;
+  --section-y-phone: 48px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 9999px;
+  --elev-flat: none;
+  --elev-ring: 0 0 0 1px var(--border);
+  --elev-raised: 6px 6px 0 rgba(42, 24, 16, 0.26);
+  --focus-ring: 0 0 0 4px rgba(210, 75, 31, 0.28);
+  --motion-fast: 150ms;
+  --motion-base: 240ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --container-max: 1180px;
+  --container-gutter-desktop: 36px;
+  --container-gutter-tablet: 24px;
+  --container-gutter-phone: 16px;
+}
+
+/* ============ 原型画布基础 ============ */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+  padding: var(--space-12) var(--container-gutter-desktop) 120px;
+}
+
+.proto-head { max-width: 960px; margin: 0 auto var(--space-12); }
+.proto-head .eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--meta);
+  text-transform: uppercase;
+  margin-bottom: var(--space-2);
+}
+.proto-head h1 {
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  line-height: var(--leading-tight);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-display);
+}
+.proto-head p { margin-top: var(--space-3); color: var(--fg-2); max-width: 60ch; }
+
+.proto-section { max-width: 960px; margin: 0 auto var(--space-12); }
+.proto-label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--meta);
+  text-transform: uppercase;
+  margin-bottom: var(--space-4);
+}
+.proto-label b {
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  color: var(--fg);
+  letter-spacing: 0;
+}
+
+/* ============ 通用新粗野主义控件 ============ */
+.btn {
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 800;
+  border: 3px solid var(--fg);
+  border-radius: var(--radius-sm);
+  padding: 10px 16px;
+  cursor: pointer;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 3px 3px 0 var(--fg);
+  transition: transform var(--motion-fast) var(--ease-standard),
+              box-shadow var(--motion-fast) var(--ease-standard),
+              background var(--motion-fast) var(--ease-standard);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+.btn:hover { transform: translate(-2px, -2px); box-shadow: 5px 5px 0 var(--fg); background: var(--surface-warm); }
+.btn:active { transform: translate(1px, 1px); box-shadow: 2px 2px 0 var(--fg); }
+.btn-primary { background: var(--accent); color: var(--accent-on); }
+.btn-primary:hover { background: var(--accent-hover); color: var(--accent-on); }
+.btn-primary:active { background: var(--accent-active); }
+
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.state-chip {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  border: 2px solid var(--fg);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  background: var(--surface-warm);
+  color: var(--fg);
+  white-space: nowrap;
+}
+.state-chip.is-on { background: var(--accent); color: var(--accent-on); }
+
+/* ============ 页面一 · Popup 弹窗（380px） ============ */
+.popup {
+  width: 380px;
+  border: 3px solid var(--fg);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: 8px 8px 0 var(--fg);
+  overflow: hidden;
+}
+
+.pop-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  background: var(--bg);
+  border-bottom: 3px solid var(--fg);
+}
+.aa-mark {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  background: var(--accent);
+  color: var(--accent-on);
+  border: 3px solid var(--fg);
+  border-radius: var(--radius-sm);
+  box-shadow: 3px 3px 0 var(--fg);
+}
+.pop-head .title { font-family: var(--font-display); font-size: var(--text-lg); line-height: var(--leading-tight); }
+.pop-head .sub { font-size: var(--text-xs); color: var(--muted); font-weight: 600; }
+
+.pop-row {
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 3px solid var(--fg);
+}
+.pop-row:last-of-type { border-bottom: none; }
+
+.row-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-1); }
+.row-label { font-size: var(--text-sm); font-weight: 800; }
+.row-desc { font-size: var(--text-xs); color: var(--muted); line-height: 1.45; }
+
+/* 大号 toggle 开关 */
+.mix-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.mix-text { min-width: 0; }
+.toggle {
+  flex: none;
+  width: 68px;
+  height: 38px;
+  border: 3px solid var(--fg);
+  border-radius: var(--radius-sm);
+  background: var(--surface-warm);
+  cursor: pointer;
+  position: relative;
+  padding: 0;
+  transition: background var(--motion-base) var(--ease-standard);
+  box-shadow: 3px 3px 0 var(--fg);
+}
+.toggle .knob {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 24px;
+  height: 24px;
+  background: var(--fg);
+  border-radius: var(--radius-sm);
+  transition: transform var(--motion-base) var(--ease-standard),
+              background var(--motion-base) var(--ease-standard);
+}
+.toggle[aria-checked="true"] { background: var(--accent); }
+.toggle[aria-checked="true"] .knob { transform: translateX(30px); background: var(--accent-on); }
+.toggle:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--fg); }
+.toggle:active { transform: translate(1px, 1px); box-shadow: 2px 2px 0 var(--fg); }
+
+/* segmented control */
+.seg {
+  display: flex;
+  border: 3px solid var(--fg);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--surface);
+  margin-top: var(--space-2);
+}
+.seg button {
+  flex: 1;
+  border: none;
+  border-right: 3px solid var(--fg);
+  background: var(--surface);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  padding: 10px 0;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+.seg button:last-child { border-right: none; }
+.seg button:hover { background: color-mix(in oklab, var(--surface-warm), var(--surface) 35%); }
+.seg button[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+  font-weight: 800;
+}
+
+/* 原文模式按钮 */
+.restore-btn { width: 100%; padding: 12px 16px; background: var(--warn); font-size: var(--text-sm); }
+.restore-btn:hover { background: color-mix(in oklab, var(--warn), black 6%); }
+
+.pop-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  background: var(--bg);
+  border-top: 3px solid var(--fg);
+}
+.pop-foot .status { font-size: var(--text-xs); font-weight: 700; color: var(--fg-2); }
+.pop-foot .status.is-flash { color: var(--accent); }
+.pop-foot .ver { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+
+/* ============ 页面二 · Options 设置页（920px） ============ */
+.options {
+  width: 920px;
+  max-width: 100%;
+  border: 3px solid var(--fg);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: 10px 10px 0 var(--fg);
+  overflow: hidden;
+}
+
+.opt-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-8);
+  background: var(--bg);
+  border-bottom: 3px solid var(--fg);
+}
+.opt-topbar .aa-mark { width: 56px; height: 56px; font-size: var(--text-xl); box-shadow: 4px 4px 0 var(--fg); }
+.opt-topbar .title { font-family: var(--font-display); font-size: var(--text-xl); line-height: var(--leading-tight); }
+.opt-topbar .sub { font-size: var(--text-xs); color: var(--muted); font-weight: 600; }
+.opt-topbar .tag {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  border: 2px solid var(--fg);
+  border-radius: var(--radius-pill);
+  padding: 4px 12px;
+  background: var(--surface-warm);
+}
+
+.opt-section { padding: var(--space-8); border-bottom: 3px solid var(--fg); }
+.section-head { margin-bottom: var(--space-5); }
+.section-head .eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--meta);
+  text-transform: uppercase;
+  margin-bottom: var(--space-1);
+}
+.section-head h2 {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
+}
+.section-head p { margin-top: var(--space-1); font-size: var(--text-xs); color: var(--muted); }
+
+.field { margin-bottom: var(--space-5); }
+.field:last-child { margin-bottom: 0; }
+.field > label { display: block; font-size: var(--text-sm); font-weight: 800; margin-bottom: var(--space-2); }
+.field .hint { margin-top: var(--space-2); font-size: var(--text-xs); color: var(--muted); }
+
+.control {
+  width: 100%;
+  border: 3px solid var(--fg);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  padding: 12px 14px;
+  transition: box-shadow var(--motion-fast) var(--ease-standard);
+}
+.control::placeholder { color: var(--muted); font-weight: 500; }
+.control:hover { background: color-mix(in oklab, var(--bg), var(--surface-warm) 40%); }
+.control:focus { outline: none; box-shadow: var(--focus-ring); }
+
+.input-with-btn { display: flex; gap: var(--space-2); }
+.input-with-btn .control { flex: 1; font-family: var(--font-mono); font-size: var(--text-xs); }
+.input-with-btn .btn { flex: none; min-width: 88px; padding: 10px 14px; }
+
+textarea.control { resize: vertical; min-height: 132px; line-height: 1.7; }
+
+/* sticky footer 操作栏 */
+.opt-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-8);
+  background: var(--bg);
+  border-top: 3px solid var(--fg);
+}
+.save-status {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.save-status::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: currentColor;
+}
+.save-status[data-state="saved"] { color: var(--success); }
+.save-status[data-state="dirty"] { color: var(--meta); }
+.save-status[data-state="saving"] { color: var(--fg-2); }
+.footer-actions { display: flex; gap: var(--space-3); }
+
+@media (max-width: 720px) {
+  body { padding: var(--space-6) var(--container-gutter-phone) 80px; }
+  .opt-topbar, .opt-section, .opt-footer { padding-left: var(--space-5); padding-right: var(--space-5); }
+  .opt-footer { flex-wrap: wrap; }
+  .input-with-btn { flex-wrap: wrap; }
+  .input-with-btn .control { flex: 1 1 100%; }
+}
+</style>
+</head>
+<body>
+
+<header class="proto-head" data-od-id="proto-header">
+  <p class="eyebrow">UI Redesign · Neobrutalism</p>
+  <h1>粗心 Translate<br>浏览器扩展界面重构</h1>
+  <p>混合阅读学习工具。以下为 popup 弹窗与 options 设置页两个页面的重构原型，控件均可交互，状态实时标注。</p>
+</header>
+
+<!-- ============ 页面一 · Popup 弹窗 ============ -->
+<section class="proto-section" data-od-id="popup-demo">
+  <div class="proto-label"><b>页面一</b> POPUP 弹窗 · 宽度 380px · 状态即时保存</div>
+
+  <div class="popup" data-od-id="popup-card">
+    <div class="pop-head" data-od-id="popup-header">
+      <div class="aa-mark" aria-hidden="true">Aa</div>
+      <div>
+        <div class="title">粗心 Translate</div>
+        <div class="sub">混合阅读 · 在浏览中记住单词</div>
+      </div>
+    </div>
+
+    <!-- 混合模式 -->
+    <div class="pop-row" data-od-id="mix-mode-row">
+      <div class="mix-row">
+        <div class="mix-text">
+          <div class="row-head">
+            <span class="row-label">混合模式</span>
+            <span class="state-chip is-on" id="mixStateChip" data-od-id="mix-state-chip">开 · 插入英文词</span>
+          </div>
+          <p class="row-desc">开启后，当前页面正文中的部分中文词会按难度与密度替换为英文。</p>
+        </div>
+        <button class="toggle" id="mixToggle" role="switch" aria-checked="true" aria-label="混合模式开关" data-od-id="mix-toggle">
+          <span class="knob"></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 难度 -->
+    <div class="pop-row" data-od-id="difficulty-row">
+      <div class="row-head">
+        <span class="row-label">难度</span>
+        <span class="state-chip" id="difficultyChip">进阶</span>
+      </div>
+      <div class="seg" id="difficultySeg" role="group" aria-label="难度选择" data-od-id="difficulty-seg">
+        <button type="button" aria-pressed="false">基础</button>
+        <button type="button" aria-pressed="true">进阶</button>
+        <button type="button" aria-pressed="false">高级</button>
+        <button type="button" aria-pressed="false">专业</button>
+      </div>
+    </div>
+
+    <!-- 密度 -->
+    <div class="pop-row" data-od-id="density-row">
+      <div class="row-head">
+        <span class="row-label">密度</span>
+        <span class="state-chip" id="densityChip">中</span>
+      </div>
+      <div class="seg" id="densitySeg" role="group" aria-label="密度选择" data-od-id="density-seg">
+        <button type="button" aria-pressed="false">低</button>
+        <button type="button" aria-pressed="true">中</button>
+        <button type="button" aria-pressed="false">高</button>
+      </div>
+    </div>
+
+    <!-- 原文模式 -->
+    <div class="pop-row" data-od-id="restore-row">
+      <button class="btn restore-btn" id="restoreBtn" data-od-id="restore-btn">原文模式 · 还原本页原文</button>
+      <p class="row-desc" style="margin-top: 8px;">一键关闭混合模式，并把本页所有已替换的英文词还原为中文原文。</p>
+    </div>
+
+    <div class="pop-foot" data-od-id="popup-footer">
+      <span class="status" id="popStatus">更改即时生效，无需保存</span>
+      <span class="ver">v1.3.0</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 页面二 · Options 设置页 ============ -->
+<section class="proto-section" data-od-id="options-demo">
+  <div class="proto-label"><b>页面二</b> OPTIONS 设置页 · 宽度 920px · STICKY FOOTER</div>
+
+  <div class="options" data-od-id="options-card">
+    <div class="opt-topbar" data-od-id="options-header">
+      <div class="aa-mark" aria-hidden="true">Aa</div>
+      <div>
+        <div class="title">粗心 Translate</div>
+        <div class="sub">扩展设置 · Extension Settings</div>
+      </div>
+      <span class="tag">CHROME EXTENSION</span>
+    </div>
+
+    <form id="optionsForm">
+      <!-- Section 01 -->
+      <div class="opt-section" data-od-id="section-api">
+        <div class="section-head">
+          <p class="eyebrow">Section 01 / API Configuration</p>
+          <h2>API 配置</h2>
+          <p>接入一个大模型接口，用于在本地完成中文词到英文词的翻译替换。</p>
+        </div>
+
+        <div class="field" data-od-id="field-api-key">
+          <label for="apiKey">API Key</label>
+          <div class="input-with-btn">
+            <input class="control" type="password" id="apiKey" name="apiKey" value="DEMO_KEY_ONLY" autocomplete="off" spellcheck="false">
+            <button type="button" class="btn" id="keyToggle" data-od-id="api-key-toggle">显示</button>
+          </div>
+          <p class="hint">密钥仅保存在你的浏览器本地，不会上传到任何服务器。</p>
+        </div>
+
+        <div class="field" data-od-id="field-endpoint">
+          <label for="endpoint">LLM Endpoint</label>
+          <input class="control" type="url" id="endpoint" name="endpoint" value="https://api.openai.com/v1/chat/completions" placeholder="https://api.openai.com/v1/chat/completions" spellcheck="false">
+        </div>
+
+        <div class="field" data-od-id="field-model">
+          <label for="model">模型</label>
+          <input class="control" type="text" id="model" name="model" value="gpt-4o-mini" list="modelList" spellcheck="false">
+          <datalist id="modelList">
+            <option value="gpt-4o-mini"></option>
+            <option value="gpt-4o"></option>
+            <option value="claude-3-7-sonnet"></option>
+            <option value="gemini-2.5-pro"></option>
+          </datalist>
+          <p class="hint">可输入或从建议中选择：gpt-4o-mini / gpt-4o / claude-3-7-sonnet / gemini-2.5-pro</p>
+        </div>
+      </div>
+
+      <!-- Section 02 -->
+      <div class="opt-section" data-od-id="section-blacklist">
+        <div class="section-head">
+          <p class="eyebrow">Section 02 / Blacklist</p>
+          <h2>黑名单</h2>
+        </div>
+        <div class="field" data-od-id="field-blacklist">
+          <label for="blacklist">不生效的站点</label>
+          <textarea class="control" id="blacklist" name="blacklist" rows="5" spellcheck="false">mail.google.com
+docs.google.com
+notion.so
+github.com
+arxiv.org</textarea>
+          <p class="hint">每行一个域名。出现在这里的站点不会自动插入英文替换词。</p>
+        </div>
+      </div>
+
+      <!-- sticky footer -->
+      <div class="opt-footer" data-od-id="options-footer">
+        <span class="save-status" id="saveStatus" data-state="saved" data-od-id="save-status">设置已保存</span>
+        <div class="footer-actions">
+          <button type="button" class="btn" id="cancelBtn" data-od-id="cancel-btn">取消更改</button>
+          <button type="submit" class="btn btn-primary" id="saveBtn" data-od-id="save-btn">保存设置</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</section>
+
+<script>
+(function () {
+  /* ---------- popup：混合模式 toggle ---------- */
+  var mixToggle = document.getElementById('mixToggle');
+  var mixStateChip = document.getElementById('mixStateChip');
+  var popStatus = document.getElementById('popStatus');
+  var statusTimer = null;
+
+  function flashStatus(text) {
+    popStatus.textContent = text;
+    popStatus.classList.add('is-flash');
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(function () {
+      popStatus.textContent = '更改即时生效，无需保存';
+      popStatus.classList.remove('is-flash');
+    }, 2200);
+  }
+
+  mixToggle.addEventListener('click', function () {
+    var on = mixToggle.getAttribute('aria-checked') !== 'true';
+    mixToggle.setAttribute('aria-checked', on ? 'true' : 'false');
+    mixStateChip.textContent = on ? '开 · 插入英文词' : '关 · 已还原原文';
+    mixStateChip.classList.toggle('is-on', on);
+    flashStatus(on ? '混合模式已开启' : '混合模式已关闭');
+  });
+
+  /* ---------- popup：segmented controls ---------- */
+  function bindSeg(segId, chipId, unit) {
+    var seg = document.getElementById(segId);
+    var chip = document.getElementById(chipId);
+    seg.addEventListener('click', function (e) {
+      var btn = e.target.closest('button');
+      if (!btn) return;
+      seg.querySelectorAll('button').forEach(function (b) {
+        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+      });
+      chip.textContent = btn.textContent + (unit || '');
+      flashStatus(segId === 'difficultySeg' ? '难度已切换为「' + btn.textContent + '」' : '密度已切换为「' + btn.textContent + '」');
+    });
+  }
+  bindSeg('difficultySeg', 'difficultyChip');
+  bindSeg('densitySeg', 'densityChip');
+
+  /* ---------- popup：原文模式 ---------- */
+  document.getElementById('restoreBtn').addEventListener('click', function () {
+    mixToggle.setAttribute('aria-checked', 'false');
+    mixStateChip.textContent = '关 · 已还原原文';
+    mixStateChip.classList.remove('is-on');
+    flashStatus('已还原本页原文');
+  });
+
+  /* ---------- options：API Key 显示/隐藏 ---------- */
+  var apiKey = document.getElementById('apiKey');
+  var keyToggle = document.getElementById('keyToggle');
+  keyToggle.addEventListener('click', function () {
+    var show = apiKey.type === 'password';
+    apiKey.type = show ? 'text' : 'password';
+    keyToggle.textContent = show ? '隐藏' : '显示';
+  });
+
+  /* ---------- options：保存状态机 ---------- */
+  var form = document.getElementById('optionsForm');
+  var saveStatus = document.getElementById('saveStatus');
+  var saveBtn = document.getElementById('saveBtn');
+  var cancelBtn = document.getElementById('cancelBtn');
+  var saveTimer = null;
+  var savedSnapshot = null;
+
+  function setState(state, text) {
+    saveStatus.setAttribute('data-state', state);
+    saveStatus.textContent = text;
+  }
+
+  function markDirty() {
+    if (saveStatus.getAttribute('data-state') === 'saving') return;
+    setState('dirty', '你有未保存的修改');
+  }
+
+  form.addEventListener('input', markDirty);
+  form.addEventListener('change', markDirty);
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    clearTimeout(saveTimer);
+    setState('saving', '正在保存更改...');
+    saveTimer = setTimeout(function () {
+      savedSnapshot = new FormData(form);
+      setState('saved', '设置已保存');
+    }, 900);
+  });
+
+  cancelBtn.addEventListener('click', function () {
+    clearTimeout(saveTimer);
+    if (savedSnapshot) {
+      apiKey.value = savedSnapshot.get('apiKey');
+      document.getElementById('endpoint').value = savedSnapshot.get('endpoint');
+      document.getElementById('model').value = savedSnapshot.get('model');
+      document.getElementById('blacklist').value = savedSnapshot.get('blacklist');
+    }
+    setState('saved', '已取消更改');
+  });
+
+  savedSnapshot = new FormData(form);
+})();
+</script>
+
+</body>
+</html>

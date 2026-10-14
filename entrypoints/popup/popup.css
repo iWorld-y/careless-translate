@@ -1,0 +1,184 @@
+/* popup 弹窗样式：引入 neobrutalism 共享令牌，380px 宽。 */
+@import "../../src/ui/brutalism.css";
+
+body {
+  margin: 0;
+  width: 380px;
+  font-family: var(--brutal-font-body);
+  background: var(--brutal-bg);
+  color: var(--brutal-fg);
+  padding: 0;
+}
+
+.popup {
+  border: none;
+  border-radius: 0;
+  background: var(--brutal-surface);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.popup__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  background: var(--brutal-bg);
+  border-bottom: 3px solid var(--brutal-fg);
+}
+
+.popup__head-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.popup__settings-btn {
+  flex: none;
+  padding: 6px 12px;
+  font-size: var(--brutal-text-xs);
+  background: var(--brutal-surface);
+}
+
+.popup__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 20px;
+  background: var(--brutal-danger);
+  color: #ffffff;
+  border-bottom: 3px solid var(--brutal-fg);
+}
+
+.popup__error-text {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--brutal-text-xs);
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.popup__error-action {
+  flex: none;
+  padding: 4px 10px;
+  font-size: var(--brutal-text-xs);
+  font-weight: 800;
+  font-family: var(--brutal-font-body);
+  color: var(--brutal-fg);
+  background: var(--brutal-surface);
+  border: 2px solid var(--brutal-fg);
+  border-radius: var(--brutal-radius-sm);
+  box-shadow: 2px 2px 0 var(--brutal-fg);
+  cursor: pointer;
+}
+
+.popup__error-action:hover {
+  background: var(--brutal-surface-warm);
+}
+
+.popup__error-action:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+
+.popup__aa-mark {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-family: var(--brutal-font-display);
+  font-size: var(--brutal-text-lg);
+  background: var(--brutal-accent);
+  color: var(--brutal-accent-on);
+  border: 3px solid var(--brutal-fg);
+  border-radius: var(--brutal-radius-sm);
+  box-shadow: 3px 3px 0 var(--brutal-fg);
+}
+
+.popup__title {
+  margin: 0;
+  font-family: var(--brutal-font-display);
+  font-size: var(--brutal-text-lg);
+  line-height: var(--brutal-leading-tight);
+}
+
+.popup__sub {
+  margin: 0;
+  font-size: var(--brutal-text-xs);
+  color: var(--brutal-muted);
+  font-weight: 600;
+}
+
+.popup__row {
+  padding: 16px 20px;
+  border-bottom: 3px solid var(--brutal-fg);
+}
+
+.popup__row:last-of-type {
+  border-bottom: none;
+}
+
+.popup__row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.popup__row-label {
+  font-size: var(--brutal-text-sm);
+  font-weight: 800;
+}
+
+.popup__row-desc {
+  margin: 4px 0 0;
+  font-size: var(--brutal-text-xs);
+  color: var(--brutal-muted);
+  line-height: 1.45;
+}
+
+.popup__mix-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.popup__mix-text {
+  min-width: 0;
+}
+
+.popup__restore-btn {
+  width: 100%;
+  padding: 12px 16px;
+  background: var(--brutal-warn);
+  font-size: var(--brutal-text-sm);
+}
+
+.popup__restore-btn:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--brutal-warn), black 6%);
+}
+
+.popup__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  background: var(--brutal-bg);
+  border-top: 3px solid var(--brutal-fg);
+}
+
+.popup__status {
+  font-size: var(--brutal-text-xs);
+  font-weight: 700;
+  color: var(--brutal-fg-2);
+}
+
+.popup__ver {
+  font-family: var(--brutal-font-mono);
+  font-size: 11px;
+  color: var(--brutal-muted);
+}
