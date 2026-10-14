@@ -5,6 +5,9 @@ import { loadSettings, saveSettings } from "../../src/config/storage";
 import type { ExtensionSettings } from "../../src/domain/types";
 import { createTestConnectionMessage, type TestConnectionErrorCode } from "../../src/shared/message";
 import { DomainTagInput } from "./DomainTagInput";
+import { getExtensionVersion } from "../../src/config/extension-version";
+
+const EXTENSION_VERSION: string = getExtensionVersion();
 
 /** 服务商预设：端点必须与 wxt.config.ts 的 host_permissions 白名单保持一致。 */
 export const PROVIDER_PRESETS: Array<{
@@ -224,7 +227,7 @@ export default function App() {
             <p className="options-page__brand-sub">模型服务 · 站点黑名单</p>
           </div>
         </div>
-        <span className="options-page__version">v0.1.0</span>
+        <span className="options-page__version">v{EXTENSION_VERSION}</span>
       </header>
 
       <main className="options-page__body">

@@ -48,6 +48,14 @@ function createTokenSpan(replacement: ReplacementItem, paragraphId: string): HTM
   return token;
 }
 
+const LATIN_CHAR_PATTERN: RegExp = /[A-Za-z0-9]/;
+// CJK 统一表意文字、扩展 A 及兼容表意区；标点与空白不属于任何区间。
+const CJK_CHAR_PATTERN: RegExp = /[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]/;
+
+function isTokenNode(node: Node | null): boolean {
+  return node?.nodeType === Node.ELEMENT_NODE;
+}
+
 function createReplacementFragment(
   originalText: string,
   replacements: ReplacementItem[],
@@ -61,17 +69,39 @@ function createReplacementFragment(
 
   let cursor: number = 0;
   let matched: boolean = false;
+  let lastAppended: Node | null = null;
 
   while (cursor < originalText.length) {
     const replacement: ReplacementItem | null = findMatchingReplacement(originalText, cursor, replacements);
 
     if (!replacement) {
-      fragmentHost.append(originalText[cursor] ?? "");
+      const char: string = originalText[cursor] ?? "";
+
+      // GB/T 15834—2011：西文单词/数字与汉字之间加一个空格。
+      // token 与拉丁字母/数字、汉字之间补空格；与标点/空白不补。
+      if (isTokenNode(lastAppended) && (LATIN_CHAR_PATTERN.test(char) || CJK_CHAR_PATTERN.test(char))) {
+        fragmentHost.append(" ");
+      }
+
+      fragmentHost.append(char);
+      lastAppended = fragmentHost.lastChild;
       cursor += 1;
       continue;
     }
 
+    // 相邻替换 token 之间、token 紧跟拉丁字母/数字或汉字之后补空格。
+    if (isTokenNode(lastAppended)) {
+      fragmentHost.append(" ");
+    } else {
+      const previousChar: string = lastAppended?.textContent?.slice(-1) ?? "";
+
+      if (LATIN_CHAR_PATTERN.test(previousChar) || CJK_CHAR_PATTERN.test(previousChar)) {
+        fragmentHost.append(" ");
+      }
+    }
+
     fragmentHost.append(createTokenSpan(replacement, paragraphId));
+    lastAppended = fragmentHost.lastChild;
     cursor += replacement.source.length;
     matched = true;
   }

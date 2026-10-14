@@ -1,13 +1,13 @@
 import type { ParagraphInput } from "../domain/types";
 
-const PARAGRAPH_HOST_SELECTORS: string = "p, li, blockquote, h1, h2, h3, h4, h5, h6";
+export const PARAGRAPH_HOST_SELECTORS: string = "p, li, blockquote, h1, h2, h3, h4, h5, h6";
 
 export interface ParagraphDescriptor extends ParagraphInput {
   container: HTMLElement;
   textNodes: Text[];
 }
 
-function resolveParagraphContainer(textNode: Text): HTMLElement | null {
+export function resolveParagraphContainer(textNode: Text): HTMLElement | null {
   return textNode.parentElement?.closest(PARAGRAPH_HOST_SELECTORS) ?? textNode.parentElement;
 }
 

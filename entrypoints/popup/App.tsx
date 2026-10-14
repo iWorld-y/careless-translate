@@ -8,6 +8,9 @@ import { getDefaultSettings } from "../../src/config/defaults";
 import { loadSettings, updateSettings } from "../../src/config/storage";
 import type { DensityLevel, DifficultyLevel, ExtensionSettings } from "../../src/domain/types";
 import { broadcastSetPageMode } from "../../src/shared/message";
+import { getExtensionVersion } from "../../src/config/extension-version";
+
+const EXTENSION_VERSION: string = getExtensionVersion();
 
 const DIFFICULTY_OPTIONS: Array<{ value: DifficultyLevel; label: string }> = [
   { value: "basic", label: "基础" },
@@ -287,7 +290,7 @@ export default function App() {
 
       <footer className="popup__foot">
         <span className="popup__status">更改即时生效，无需保存</span>
-        <span className="popup__ver">v0.1.0</span>
+        <span className="popup__ver">v{EXTENSION_VERSION}</span>
       </footer>
     </main>
   );

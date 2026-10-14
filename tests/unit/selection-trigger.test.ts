@@ -109,6 +109,108 @@ describe("createSelectionTrigger state machine", () => {
     expect(firstParagraph.querySelector("[data-careless-fragment]")).not.toBeNull();
   });
 
+  it("re-selecting a replaced region restores it instead of re-replacing", async () => {
+    const { controller, sentPayloads } = createHarness();
+    document.body.innerHTML = "<article><p>第一段内容</p></article>";
+    const paragraph: HTMLElement = document.querySelector("p")!;
+    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+
+    // 换词
+    selectNodes([firstText(paragraph)]);
+    await trigger();
+    expect(paragraph.querySelector("[data-careless-fragment]")).not.toBeNull();
+
+    // 重新框选同一段落（token 内部文本）-> 纯还原，不再重换
+    const tokenText: Text = firstText(paragraph.querySelector("span[data-careless-fragment] span")!);
+    const range: Range = document.createRange();
+
+    range.selectNodeContents(tokenText);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    await trigger();
+
+    expect(paragraph.textContent).toBe("第一段内容");
+    expect(sentPayloads).toHaveLength(1);
+  });
+
+  it("re-selecting inside a replacement token resolves to the paragraph and restores", async () => {
+    const { controller, sentPayloads } = createHarness();
+    document.body.innerHTML = "<article><p>第一段内容</p></article>";
+    const paragraph: HTMLElement = document.querySelector("p")!;
+    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+
+    // 换词：token 是 span，框选 token 内部文本时其直接父元素是 span 而非段落
+    selectNodes([firstText(paragraph)]);
+    await trigger();
+
+    const token: HTMLElement | null = paragraph.querySelector("span[data-careless-fragment] span");
+    expect(token).not.toBeNull();
+
+    const tokenText: Text = firstText(token!);
+    const range: Range = document.createRange();
+
+    range.selectNodeContents(tokenText);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    await trigger();
+
+    expect(paragraph.textContent).toBe("第一段内容");
+    expect(sentPayloads).toHaveLength(1);
+  });
+
+  it("full restore -> replace -> restore cycle via repeated presses", async () => {
+    const { controller, sentPayloads } = createHarness();
+    document.body.innerHTML = "<article><p>第一段内容</p></article>";
+    const paragraph: HTMLElement = document.querySelector("p")!;
+    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+
+    // 换词
+    selectNodes([firstText(paragraph)]);
+    await trigger();
+    expect(paragraph.querySelector("[data-careless-fragment]")).not.toBeNull();
+
+    // 还原
+    window.getSelection()?.removeAllRanges();
+    await trigger();
+    expect(paragraph.textContent).toBe("第一段内容");
+
+    // 再换词（第二次请求，命中缓存路径）
+    await trigger();
+    expect(sentPayloads).toHaveLength(2);
+    expect(paragraph.querySelector("[data-careless-fragment]")).not.toBeNull();
+
+    // 再还原
+    await trigger();
+    expect(paragraph.textContent).toBe("第一段内容");
+  });
+
+  it("re-selecting another paragraph updates the region and keeps the old region intact", async () => {
+    const { controller, sentPayloads } = createHarness();
+    document.body.innerHTML = "<article><p>第一段内容</p><p>第二段内容</p></article>";
+    const firstParagraph: HTMLElement = document.querySelectorAll("p")[0]!;
+    const secondParagraph: HTMLElement = document.querySelectorAll("p")[1]!;
+    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+
+    // 换词区域 A
+    selectNodes([firstText(firstParagraph)]);
+    await trigger();
+    expect(firstParagraph.querySelector("[data-careless-fragment]")).not.toBeNull();
+
+    // 在未替换的段落 B 重新框选：B 换词，A 保持替换状态
+    selectNodes([firstText(secondParagraph)]);
+    await trigger();
+
+    expect(sentPayloads).toHaveLength(2);
+    expect(firstParagraph.querySelector("[data-careless-fragment]")).not.toBeNull();
+    expect(secondParagraph.querySelector("[data-careless-fragment]")).not.toBeNull();
+
+    // 记忆已更新为 B：再次按键只还原 B，A 不受影响
+    window.getSelection()?.removeAllRanges();
+    await trigger();
+    expect(secondParagraph.textContent).toBe("第二段内容");
+    expect(firstParagraph.querySelector("[data-careless-fragment]")).not.toBeNull();
+  });
+
   it("remembered region dies when its containers leave the DOM", async () => {
     const { controller, sendMessage } = createHarness();
     document.body.innerHTML = "<article><p>第一段内容</p></article>";

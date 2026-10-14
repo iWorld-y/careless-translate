@@ -1,4 +1,5 @@
 import type { ReplacementController } from "./replacement-controller";
+import { resolveParagraphContainer } from "./paragraph-builder";
 import { collectSelectionTextNodes, getActiveRange } from "./selection-collector";
 
 export type GetActiveRangeFn = typeof getActiveRange;
@@ -13,10 +14,10 @@ export interface SelectionTriggerOptions {
 }
 
 /**
- * Alt+A 选区触发状态机：
- * - 有新框选：记忆选区涉及的段落容器，已替换的先还原（按原文采集，缓存可命中），整组换词。
- * - 无新框选：记忆区域内切换——任一容器已替换则整组还原，否则整组重新换词。
- * - 无框选且无有效记忆（容器已从页面移除视为失效）：不生效。
+ * Alt+A 选区触发状态机（统一状态翻转键）：
+ * - 有新框选：把选区解析到段落容器组并更新记忆，已替换则整组还原，未替换则整组换词。
+ * - 无新框选：记忆区域（容器已从页面移除视为失效）按当前状态切换，语义相同。
+ * - 空段落组（选区落在不可替换区域）：不动作。
  */
 export function createSelectionTrigger(options: SelectionTriggerOptions): () => Promise<void> {
   const controller: ReplacementController = options.controller;
@@ -33,7 +34,9 @@ export function createSelectionTrigger(options: SelectionTriggerOptions): () => 
     const containers: HTMLElement[] = [];
 
     for (const node of collectNodes(pageRoot, range)) {
-      const container: HTMLElement | null = node.parentElement;
+      // 与整页扫描口径一致：解析到段落容器而非文本节点的直接父元素，
+      // 保证替换后重新框选（含 token 内部）仍命中同一容器，还原判定可达。
+      const container: HTMLElement | null = resolveParagraphContainer(node);
 
       if (container && !containers.includes(container)) {
         containers.push(container);
@@ -41,6 +44,10 @@ export function createSelectionTrigger(options: SelectionTriggerOptions): () => 
     }
 
     return containers;
+  }
+
+  function rememberRegion(containers: HTMLElement[]): void {
+    activeRegion = containers;
   }
 
   return async (): Promise<void> => {
@@ -53,14 +60,10 @@ export function createSelectionTrigger(options: SelectionTriggerOptions): () => 
         return;
       }
 
-      activeRegion = containers;
+      rememberRegion(containers);
+    }
 
-      if (controller.regionHasReplacement(activeRegion)) {
-        controller.restoreRegion(activeRegion);
-      }
-
-      await controller.scanAndReplace(activeRegion, getPageUrl());
-
+    if (activeRegion.length === 0) {
       return;
     }
 
