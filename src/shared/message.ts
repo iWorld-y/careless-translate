@@ -1,6 +1,4 @@
 import type {
-  DensityLevel,
-  DifficultyLevel,
   ParagraphInput,
   ParagraphReplacement,
 } from "../domain/types";
@@ -36,8 +34,6 @@ export function createSetPageModeMessage(mode: PageMode): SetPageModeMessage {
 
 export interface ReplacementRequest {
   pageUrl: string;
-  difficulty: DifficultyLevel;
-  density: DensityLevel;
   model: string;
   paragraphs: ParagraphInput[];
 }

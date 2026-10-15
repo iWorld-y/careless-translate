@@ -1,5 +1,4 @@
 import { loadSettings } from "../config/storage";
-import type { DifficultyLevel, DensityLevel } from "../domain/types";
 import { attachLoadingSpinner } from "./loading-indicator";
 import { buildParagraphs, type ParagraphDescriptor } from "./paragraph-builder";
 import { applyReplacementPlan, hasManagedReplacement } from "./replacement-engine";
@@ -35,8 +34,6 @@ export type ReplacementScanScope = ParentNode | HTMLElement[];
 
 interface ReplacementRequestPayload {
   pageUrl: string;
-  difficulty: DifficultyLevel;
-  density: DensityLevel;
   model: string;
   paragraphs: Array<{ paragraphId: string; text: string }>;
 }
@@ -102,8 +99,6 @@ export function createReplacementController(
     try {
       const payload: ReplacementRequestPayload = {
         pageUrl,
-        difficulty: settings.difficulty,
-        density: settings.density,
         model: settings.model,
         paragraphs: paragraphs.map((paragraph: ParagraphDescriptor) => ({
           paragraphId: paragraph.paragraphId,

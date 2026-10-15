@@ -6,89 +6,11 @@ import {
 } from "../../src/config/diagnostics";
 import { getDefaultSettings } from "../../src/config/defaults";
 import { loadSettings, updateSettings } from "../../src/config/storage";
-import type { DensityLevel, DifficultyLevel, ExtensionSettings } from "../../src/domain/types";
+import type { ExtensionSettings } from "../../src/domain/types";
 import { broadcastSetPageMode } from "../../src/shared/message";
 import { getExtensionVersion } from "../../src/config/extension-version";
 
 const EXTENSION_VERSION: string = getExtensionVersion();
-
-const DIFFICULTY_OPTIONS: Array<{ value: DifficultyLevel; label: string }> = [
-  { value: "basic", label: "基础" },
-  { value: "intermediate", label: "进阶" },
-  { value: "advanced", label: "高级" },
-  { value: "professional", label: "专业" },
-];
-
-const DENSITY_OPTIONS: Array<{ value: DensityLevel; label: string }> = [
-  { value: "low", label: "低" },
-  { value: "medium", label: "中" },
-  { value: "high", label: "高" },
-];
-
-const DIFFICULTY_LABELS: Record<DifficultyLevel, string> = {
-  basic: "基础",
-  intermediate: "进阶",
-  advanced: "高级",
-  professional: "专业",
-};
-
-const DENSITY_LABELS: Record<DensityLevel, string> = {
-  low: "低",
-  medium: "中",
-  high: "高",
-};
-
-interface SegmentOption<T extends string> {
-  value: T;
-  label: string;
-}
-
-function SegmentGroup<T extends string>({
-  ariaLabel,
-  options,
-  labels,
-  value,
-  disabled,
-  onSelect,
-}: {
-  ariaLabel: string;
-  options: Array<SegmentOption<T>>;
-  labels: Record<T, string>;
-  value: T;
-  disabled: boolean;
-  onSelect: (nextValue: T) => void;
-}) {
-  return (
-    <div
-      aria-label={ariaLabel}
-      className="brutal-seg"
-      role="radiogroup"
-    >
-      {options.map((option) => {
-        const isChecked: boolean = option.value === value;
-
-        return (
-          <button
-            aria-checked={isChecked}
-            aria-label={option.label}
-            className="brutal-seg__item"
-            disabled={disabled}
-            key={option.value}
-            onClick={() => {
-              if (!isChecked) {
-                onSelect(option.value);
-              }
-            }}
-            role="radio"
-            type="button"
-          >
-            {labels[option.value]}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 function formatDiagnosticMessage(diagnostic: RuntimeDiagnostic): string {
   if (/status 401|status 403/i.test(diagnostic.message)) {
@@ -235,40 +157,6 @@ export default function App() {
             <span aria-hidden="true" className="brutal-toggle__knob" />
           </button>
         </div>
-      </section>
-
-      <section className="popup__row">
-        <div className="popup__row-head">
-          <span className="popup__row-label">难度</span>
-          <span className="brutal-chip">{DIFFICULTY_LABELS[settings.difficulty]}</span>
-        </div>
-        <SegmentGroup
-          ariaLabel="难度"
-          disabled={false}
-          labels={DIFFICULTY_LABELS}
-          onSelect={(difficulty: DifficultyLevel) => {
-            void handleChange({ difficulty });
-          }}
-          options={DIFFICULTY_OPTIONS}
-          value={settings.difficulty}
-        />
-      </section>
-
-      <section className="popup__row">
-        <div className="popup__row-head">
-          <span className="popup__row-label">密度</span>
-          <span className="brutal-chip">{DENSITY_LABELS[settings.density]}</span>
-        </div>
-        <SegmentGroup
-          ariaLabel="密度"
-          disabled={false}
-          labels={DENSITY_LABELS}
-          onSelect={(density: DensityLevel) => {
-            void handleChange({ density });
-          }}
-          options={DENSITY_OPTIONS}
-          value={settings.density}
-        />
       </section>
 
       <section className="popup__row">

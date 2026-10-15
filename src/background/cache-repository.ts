@@ -1,32 +1,38 @@
-import type { ParagraphReplacement } from "../domain/types";
+import type { PlannedWord, VocabularyPlan } from "../llm/parser";
 
 export interface CacheRepository {
-  get(key: string): Promise<ParagraphReplacement | null>;
-  set(key: string, value: ParagraphReplacement): Promise<void>;
+  get(key: string): Promise<VocabularyPlan | null>;
+  set(key: string, value: VocabularyPlan): Promise<void>;
 }
 
-export function buildParagraphCacheKey(parts: {
-  pageUrl: string;
-  paragraphText: string;
-  difficulty: string;
-  density: string;
-  model: string;
-}): string {
-  return JSON.stringify(parts);
+/** 站点级词汇映射缓存键：页面主机 + 模型。 */
+export function buildVocabularyPlanCacheKey(parts: { pageHost: string; model: string }): string {
+  return JSON.stringify({ pageHost: parts.pageHost, model: parts.model });
+}
+
+function clonePlan(plan: VocabularyPlan): VocabularyPlan {
+  return {
+    mapping: new Map(plan.mapping),
+    byParagraph: new Map(
+      [...plan.byParagraph.entries()].map(([paragraphId, words]) => [
+        paragraphId,
+        words.map((word: PlannedWord) => ({ ...word })),
+      ]),
+    ),
+  };
 }
 
 export function createMemoryCacheRepository(): CacheRepository {
-  const cache: Map<string, ParagraphReplacement> = new Map();
+  const cache: Map<string, VocabularyPlan> = new Map();
 
   return {
-    async get(key: string): Promise<ParagraphReplacement | null> {
-      return cache.get(key) ?? null;
+    async get(key: string): Promise<VocabularyPlan | null> {
+      const cachedPlan: VocabularyPlan | undefined = cache.get(key);
+
+      return cachedPlan ? clonePlan(cachedPlan) : null;
     },
-    async set(key: string, value: ParagraphReplacement): Promise<void> {
-      cache.set(key, {
-        paragraphId: value.paragraphId,
-        replacements: value.replacements.map((replacement) => ({ ...replacement })),
-      });
+    async set(key: string, value: VocabularyPlan): Promise<void> {
+      cache.set(key, clonePlan(value));
     },
   };
 }

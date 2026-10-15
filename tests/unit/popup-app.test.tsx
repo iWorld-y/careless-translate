@@ -12,8 +12,6 @@ const {
 } = vi.hoisted(() => {
   const settings = {
     enabled: false,
-    difficulty: "intermediate" as const,
-    density: "medium" as const,
     apiKey: "",
     apiEndpoint: "https://api.openai.com/v1/chat/completions",
     model: "gpt-4o-mini",
@@ -61,12 +59,12 @@ afterEach(() => {
 });
 
 describe("Popup App", () => {
-  it("renders the mix-mode switch, segmented groups, and restore button", async () => {
+  it("renders the mix-mode switch and restore button without difficulty or density controls", async () => {
     render(<App />);
 
     expect(screen.getByRole("switch", { name: "混合模式开关" })).toBeInTheDocument();
-    expect(screen.getByRole("radiogroup", { name: "难度" })).toBeInTheDocument();
-    expect(screen.getByRole("radiogroup", { name: "密度" })).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "难度" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "密度" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "原文模式 · 还原本页原文" })).toBeInTheDocument();
     expect(screen.getByText("更改即时生效，无需保存")).toBeInTheDocument();
   });
@@ -97,35 +95,6 @@ describe("Popup App", () => {
     await waitFor(() => {
       expect(screen.getByText("关 · 已还原原文")).toBeInTheDocument();
     });
-  });
-
-  it("persists difficulty selection from the segmented control", async () => {
-    render(<App />);
-
-    const advancedButton = await screen.findByRole("radio", { name: "高级" });
-
-    fireEvent.click(advancedButton);
-
-    await waitFor(() => {
-      expect(updateSettingsMock).toHaveBeenCalledWith({ difficulty: "advanced" });
-    });
-
-    expect(advancedButton).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("radio", { name: "进阶" })).toHaveAttribute("aria-checked", "false");
-  });
-
-  it("persists density selection from the segmented control", async () => {
-    render(<App />);
-
-    const highButton = await screen.findByRole("radio", { name: "高" });
-
-    fireEvent.click(highButton);
-
-    await waitFor(() => {
-      expect(updateSettingsMock).toHaveBeenCalledWith({ density: "high" });
-    });
-
-    expect(highButton).toHaveAttribute("aria-checked", "true");
   });
 
   it("restores original mode when the restore button is clicked", async () => {

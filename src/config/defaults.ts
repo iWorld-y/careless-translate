@@ -2,8 +2,6 @@ import type { ExtensionSettings } from "../domain/types";
 
 const DEFAULT_SETTINGS: ExtensionSettings = {
   enabled: true,
-  difficulty: "intermediate",
-  density: "medium",
   apiKey: "",
   apiEndpoint: "",
   model: "",

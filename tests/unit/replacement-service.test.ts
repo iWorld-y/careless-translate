@@ -5,108 +5,200 @@ import { createReplacementService } from "../../src/background/replacement-servi
 import type { ModelRequest } from "../../src/llm/client";
 import type { ReplacementRequest } from "../../src/shared/message";
 
-describe("createReplacementService", () => {
-  it("reuses cached paragraph replacements", async () => {
-    let callCount: number = 0;
-    const requests: ModelRequest[] = [];
+const SETTINGS = {
+  apiKey: "test-api-key",
+  apiEndpoint: "https://api.longcat.chat/openai/v1/chat/completions",
+  model: "gpt-4o-mini",
+};
+
+function buildRequest(overrides: Partial<ReplacementRequest> = {}): ReplacementRequest {
+  return {
+    pageUrl: "https://example.com/article/123",
+    model: "gpt-4o-mini",
+    paragraphs: [
+      {
+        paragraphId: "p-001",
+        text: "插件自动识别页面正文文本，调用模型生成替换建议。",
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function planningResponse(): string {
+  return JSON.stringify({
+    plan: [{ paragraphId: "p-001", source: "识别", target: "identify" }],
+  });
+}
+
+function confirmationResponse(): string {
+  return JSON.stringify({
+    replacements: [{ source: "识别", target: "identify" }],
+  });
+}
+
+describe("createReplacementService: two-phase flow", () => {
+  it("plans first, then confirms each paragraph", async () => {
+    const prompts: string[] = [];
 
     const service = createReplacementService({
       cacheRepository: createMemoryCacheRepository(),
-      loadSettings: async () => ({
-        apiKey: "test-api-key",
-        apiEndpoint: "https://api.longcat.chat/openai/v1/chat/completions",
-        model: "gpt-4o-mini",
-      }),
+      loadSettings: async () => SETTINGS,
       requestModel: async (request: ModelRequest) => {
-        callCount += 1;
-        requests.push(request);
+        prompts.push(request.prompt);
 
-        return JSON.stringify({
-          paragraphs: [
-            {
-              paragraphId: "p-001",
-              replacements: [
-                {
-                  source: "识别",
-                  target: "identify",
-                  level: "intermediate",
-                },
-              ],
-            },
-          ],
-        });
+        if (request.prompt.includes("vocabulary planner")) {
+          return planningResponse();
+        }
+
+        return confirmationResponse();
       },
     });
 
-    const request: ReplacementRequest = {
-      pageUrl: "https://example.com/article/123",
-      difficulty: "intermediate",
-      density: "medium",
-      model: "gpt-4o-mini",
-      paragraphs: [
-        {
-          paragraphId: "p-001",
-          text: "插件自动识别页面正文文本，调用模型生成替换建议。",
-        },
-      ],
-    };
+    const result = await service.getReplacements(buildRequest());
 
-    const firstResult = await service.getReplacements(request);
-    const secondResult = await service.getReplacements(request);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain("vocabulary planner");
+    expect(prompts[1]).toContain("finalizing vocabulary replacements");
+    expect(result.paragraphs[0]?.replacements[0]).toEqual({ source: "识别", target: "identify" });
+  });
+
+  it("fails the whole request when planning fails", async () => {
+    const service = createReplacementService({
+      cacheRepository: createMemoryCacheRepository(),
+      loadSettings: async () => SETTINGS,
+      requestModel: async () => {
+        throw new Error("model unreachable");
+      },
+    });
+
+    await expect(service.getReplacements(buildRequest())).rejects.toThrow("model unreachable");
+  });
+
+  it("skips confirmation when the plan is empty", async () => {
+    let callCount: number = 0;
+
+    const service = createReplacementService({
+      cacheRepository: createMemoryCacheRepository(),
+      loadSettings: async () => SETTINGS,
+      requestModel: async () => {
+        callCount += 1;
+
+        return JSON.stringify({ plan: [] });
+      },
+    });
+
+    const result = await service.getReplacements(buildRequest());
 
     expect(callCount).toBe(1);
-    expect(requests[0]?.apiKey).toBe("test-api-key");
-    expect(requests[0]?.endpoint).toBe(
-      "https://api.longcat.chat/openai/v1/chat/completions",
+    expect(result.paragraphs[0]?.replacements).toEqual([]);
+  });
+});
+
+describe("createReplacementService: plan cache", () => {
+  it("reuses the host-level plan and skips planning on the second request", async () => {
+    const prompts: string[] = [];
+
+    const service = createReplacementService({
+      cacheRepository: createMemoryCacheRepository(),
+      loadSettings: async () => SETTINGS,
+      requestModel: async (request: ModelRequest) => {
+        prompts.push(request.prompt);
+
+        if (request.prompt.includes("vocabulary planner")) {
+          return planningResponse();
+        }
+
+        return confirmationResponse();
+      },
+    });
+
+    await service.getReplacements(buildRequest());
+    await service.getReplacements(
+      buildRequest({
+        // 同主机不同路径，映射仍应命中
+        pageUrl: "https://example.com/another-article",
+      }),
     );
-    expect(requests[0]?.model).toBe("gpt-4o-mini");
-    expect(firstResult.paragraphs[0]?.replacements[0]?.target).toBe("identify");
-    expect(secondResult.paragraphs[0]?.replacements[0]?.target).toBe("identify");
+
+    expect(prompts.filter((prompt) => prompt.includes("vocabulary planner"))).toHaveLength(1);
+    expect(prompts.filter((prompt) => prompt.includes("finalizing"))).toHaveLength(2);
+  });
+
+  it("plans only for paragraphs missing from the cached plan", async () => {
+    const prompts: string[] = [];
+
+    const service = createReplacementService({
+      cacheRepository: createMemoryCacheRepository(),
+      loadSettings: async () => SETTINGS,
+      requestModel: async (request: ModelRequest) => {
+        prompts.push(request.prompt);
+
+        if (request.prompt.includes("vocabulary planner")) {
+          return planningResponse();
+        }
+
+        return confirmationResponse();
+      },
+    });
+
+    await service.getReplacements(buildRequest());
+    await service.getReplacements(
+      buildRequest({
+        paragraphs: [
+          { paragraphId: "p-001", text: "插件自动识别页面正文文本，调用模型生成替换建议。" },
+          { paragraphId: "p-002", text: "第二段是新出现的段落文本，需要重新规划词汇。" },
+        ],
+      }),
+    );
+
+    const planningPrompts: string[] = prompts.filter((prompt) => prompt.includes("vocabulary planner"));
+
+    expect(planningPrompts).toHaveLength(2);
+    expect(planningPrompts[1]).toContain("p-002");
+    expect(planningPrompts[1]).not.toContain("p-001");
   });
 });
 
 describe("createReplacementService: parallelism", () => {
-  const baseRequest: ReplacementRequest = {
-    pageUrl: "https://example.com/article/123",
-    difficulty: "intermediate",
-    density: "medium",
-    model: "gpt-4o-mini",
+  const baseRequest: ReplacementRequest = buildRequest({
     paragraphs: [1, 2, 3, 4, 5, 6].map((index: number) => ({
       paragraphId: `p-00${index}`,
       text: `这是第${index}个段落的测试文本。`,
     })),
-  };
+  });
 
   function buildServiceWithSlowModel() {
     let inFlight: number = 0;
     let maxInFlight: number = 0;
-    const callOrder: string[] = [];
 
     const service = createReplacementService({
       cacheRepository: createMemoryCacheRepository(),
-      loadSettings: async () => ({
-        apiKey: "test-api-key",
-        apiEndpoint: "https://api.longcat.chat/openai/v1/chat/completions",
-        model: "gpt-4o-mini",
-      }),
+      loadSettings: async () => SETTINGS,
       requestModel: async (request: ModelRequest) => {
+        if (request.prompt.includes("vocabulary planner")) {
+          return JSON.stringify({
+            plan: baseRequest.paragraphs.map((paragraph) => ({
+              paragraphId: paragraph.paragraphId,
+              source: "测试",
+              target: "test",
+            })),
+          });
+        }
+
         inFlight += 1;
         maxInFlight = Math.max(maxInFlight, inFlight);
         await new Promise((resolve) => setTimeout(resolve, 50));
-        const paragraph = request.prompt.match(/"text":"([^"]+)"/)?.[1] ?? "";
-        callOrder.push(paragraph);
         inFlight -= 1;
 
-        return JSON.stringify({
-          paragraphs: [{ paragraphId: "p-000", replacements: [] }],
-        });
+        return JSON.stringify({ replacements: [] });
       },
     });
 
     return { service, maxInFlightRef: () => maxInFlight };
   }
 
-  it("requests paragraphs in parallel with a concurrency cap", async () => {
+  it("confirms paragraphs in parallel with a concurrency cap", async () => {
     const { service, maxInFlightRef } = buildServiceWithSlowModel();
 
     const result = await service.getReplacements(baseRequest);
@@ -120,19 +212,25 @@ describe("createReplacementService: parallelism", () => {
     let callIndex: number = 0;
     const service = createReplacementService({
       cacheRepository: createMemoryCacheRepository(),
-      loadSettings: async () => ({
-        apiKey: "k",
-        apiEndpoint: "https://api.longcat.chat/openai/v1/chat/completions",
-        model: "gpt-4o-mini",
-      }),
-      requestModel: async () => {
+      loadSettings: async () => SETTINGS,
+      requestModel: async (request: ModelRequest) => {
+        if (request.prompt.includes("vocabulary planner")) {
+          return JSON.stringify({
+            plan: baseRequest.paragraphs.map((paragraph) => ({
+              paragraphId: paragraph.paragraphId,
+              source: "测试",
+              target: "test",
+            })),
+          });
+        }
+
         // 越早发起的越慢，制造乱序完成
         const delay: number = 60 - callIndex * 10;
         callIndex += 1;
 
         await new Promise((resolve) => setTimeout(resolve, delay));
 
-        return JSON.stringify({ paragraphs: [{ paragraphId: "p-000", replacements: [] }] });
+        return JSON.stringify({ replacements: [] });
       },
     });
 

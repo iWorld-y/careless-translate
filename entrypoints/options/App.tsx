@@ -36,8 +36,6 @@ function cloneSettings(settings: ExtensionSettings): ExtensionSettings {
 function areSettingsEqual(left: ExtensionSettings, right: ExtensionSettings): boolean {
   if (
     left.enabled !== right.enabled ||
-    left.difficulty !== right.difficulty ||
-    left.density !== right.density ||
     left.apiKey !== right.apiKey ||
     left.apiEndpoint !== right.apiEndpoint ||
     left.model !== right.model ||

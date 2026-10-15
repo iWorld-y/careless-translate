@@ -1,13 +1,84 @@
 import type { ParagraphInput, ParagraphReplacement, ReplacementItem } from "../domain/types";
 import type { ReplacementResponse } from "../shared/message";
 
+/** 英文虚词黑名单：这类 target 无学习价值且破坏阅读，清洗时直接丢弃。 */
+const FUNCTION_WORD_TARGETS: ReadonlySet<string> = new Set([
+  "the",
+  "a",
+  "an",
+  "is",
+  "are",
+  "was",
+  "were",
+  "be",
+  "been",
+  "am",
+  "of",
+  "to",
+  "in",
+  "on",
+  "at",
+  "by",
+  "for",
+  "with",
+  "from",
+  "and",
+  "or",
+  "but",
+  "so",
+  "if",
+  "as",
+  "it",
+  "its",
+  "this",
+  "that",
+  "these",
+  "those",
+  "he",
+  "she",
+  "they",
+  "we",
+  "you",
+  "i",
+  "his",
+  "her",
+  "their",
+  "our",
+  "my",
+  "your",
+  "do",
+  "does",
+  "did",
+  "have",
+  "has",
+  "had",
+  "will",
+  "would",
+  "can",
+  "could",
+  "should",
+  "shall",
+  "may",
+  "might",
+  "must",
+  "not",
+  "no",
+]);
+
 interface ParsedParagraphResponse {
   paragraphId?: string;
   replacements?: unknown;
 }
 
+interface ParsedPlanEntry {
+  paragraphId?: string;
+  source?: unknown;
+  target?: unknown;
+}
+
 interface ParsedResponseEnvelope {
   paragraphs?: ParsedParagraphResponse[];
+  plan?: unknown;
 }
 
 function normalizeRawValue(rawValue: string | unknown): unknown {
@@ -56,6 +127,10 @@ function isValidReplacementItem(item: unknown, paragraphText: string): item is R
   return true;
 }
 
+function isFunctionWordTarget(target: string): boolean {
+  return FUNCTION_WORD_TARGETS.has(target.toLowerCase());
+}
+
 function sanitizeParsedReplacements(
   rawValue: unknown,
   paragraphText: string,
@@ -77,8 +152,11 @@ function sanitizeParsedReplacements(
     const normalizedItem: ReplacementItem = {
       source: item.source.trim(),
       target: item.target.trim(),
-      level: item.level,
     };
+
+    if (isFunctionWordTarget(normalizedItem.target)) {
+      continue;
+    }
 
     dedupedItems.set(`${normalizedItem.source}:${normalizedItem.target}`, normalizedItem);
   }
@@ -93,6 +171,106 @@ export function sanitizeReplacements(
   paragraphText: string,
 ): ReplacementItem[] {
   return sanitizeParsedReplacements(rawValue, paragraphText);
+}
+
+export interface PlannedWord {
+  source: string;
+  target: string;
+}
+
+export interface VocabularyPlan {
+  /** 中文词 → 英文词的映射；同一中文词只保留第一个出现的映射。 */
+  mapping: Map<string, string>;
+  /** 每个段落命中的映射条目，保持规划顺序（顺序即优先级）。 */
+  byParagraph: Map<string, PlannedWord[]>;
+}
+
+export function parseVocabularyPlan(rawValue: string | unknown): VocabularyPlan {
+  const parsedValue: unknown = normalizeRawValue(rawValue);
+  const candidateEntries: unknown[] = Array.isArray(parsedValue)
+    ? parsedValue
+    : Array.isArray((parsedValue as ParsedResponseEnvelope)?.plan)
+      ? ((parsedValue as ParsedResponseEnvelope).plan as unknown[])
+      : [];
+
+  const mapping: Map<string, string> = new Map();
+  const byParagraph: Map<string, PlannedWord[]> = new Map();
+
+  for (const entry of candidateEntries) {
+    if (!entry || typeof entry !== "object") {
+      continue;
+    }
+
+    const candidate: ParsedPlanEntry = entry as ParsedPlanEntry;
+
+    if (typeof candidate.source !== "string" || typeof candidate.target !== "string") {
+      continue;
+    }
+
+    const source: string = candidate.source.trim();
+    const target: string = candidate.target.trim();
+
+    if (!source || !target || !/^[A-Za-z][A-Za-z'’\- ]*$/.test(target)) {
+      continue;
+    }
+
+    if (isFunctionWordTarget(target)) {
+      continue;
+    }
+
+    // 映射一致性：同一中文词只保留首个映射，后续冲突忽略。
+    if (!mapping.has(source)) {
+      mapping.set(source, target);
+    }
+
+    if (typeof candidate.paragraphId === "string" && candidate.paragraphId) {
+      const paragraphWords: PlannedWord[] = byParagraph.get(candidate.paragraphId) ?? [];
+
+      paragraphWords.push({ source, target: mapping.get(source)! });
+      byParagraph.set(candidate.paragraphId, paragraphWords);
+    }
+  }
+
+  return { mapping, byParagraph };
+}
+
+/** 密度档位：每段替换数量硬上限；当前固定使用中档。 */
+export const MAX_REPLACEMENTS_PER_PARAGRAPH: Record<"low" | "medium" | "high", number> = {
+  low: 1,
+  medium: 3,
+  high: 5,
+};
+
+export const ACTIVE_DENSITY: keyof typeof MAX_REPLACEMENTS_PER_PARAGRAPH = "medium";
+
+/** 按汉字数近似估算段落词数（中文平均词长约 1.6 字）。 */
+function estimateWordCount(paragraphText: string): number {
+  const cjkCharCount: number = (paragraphText.match(/[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]/g) ?? []).length;
+
+  return Math.max(1, Math.round(cjkCharCount / 1.6));
+}
+
+/** 计算单个段落的替换上限：档位上限与“词数一半向上取整”取较小值。 */
+export function getParagraphReplacementLimit(paragraphText: string): number {
+  const halfWordCount: number = Math.ceil(estimateWordCount(paragraphText) / 2);
+
+  return Math.min(MAX_REPLACEMENTS_PER_PARAGRAPH[ACTIVE_DENSITY], halfWordCount);
+}
+
+/** 按条目顺序截断到段落上限（顺序即规划优先级）。 */
+export function truncateReplacements(replacements: ReplacementItem[], paragraphText: string): ReplacementItem[] {
+  const limit: number = getParagraphReplacementLimit(paragraphText);
+
+  return replacements.slice(0, limit);
+}
+
+export function parseConfirmationResponse(
+  rawResponse: string,
+  paragraph: ParagraphInput,
+): ReplacementItem[] {
+  const replacements: ReplacementItem[] = sanitizeParsedReplacements(rawResponse, paragraph.text);
+
+  return truncateReplacements(replacements, paragraph.text);
 }
 
 export function parseReplacementResponse(

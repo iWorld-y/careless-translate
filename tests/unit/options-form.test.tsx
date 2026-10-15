@@ -9,8 +9,6 @@ import type { ExtensionSettings } from "../../src/domain/types";
 const { loadSettingsMock, saveSettingsMock, storedSettings, sendMessageMock } = vi.hoisted(() => {
   const settings: ExtensionSettings = {
     enabled: true,
-    difficulty: "intermediate",
-    density: "medium",
     apiKey: "secret-key",
     apiEndpoint: "https://api.openai.com/v1/chat/completions",
     model: "gpt-4o-mini",

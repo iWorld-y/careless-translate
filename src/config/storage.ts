@@ -11,12 +11,18 @@ export async function loadSettings(): Promise<ExtensionSettings> {
     return { ...memorySettings, domainBlacklist: [...memorySettings.domainBlacklist] };
   }
 
-  const result: { settings?: Partial<ExtensionSettings> } = await chrome.storage.local.get(SETTINGS_KEY);
+  const result: { settings?: Record<string, unknown> } = await chrome.storage.local.get(SETTINGS_KEY);
+  const storedSettings: Record<string, unknown> = result.settings ?? {};
+
+  // 旧版本存储可能残留 difficulty/density 字段，读取时剥离，保存时不再写回。
+  delete storedSettings.difficulty;
+  delete storedSettings.density;
 
   return {
     ...getDefaultSettings(),
-    ...result.settings,
-    domainBlacklist: result.settings?.domainBlacklist ?? getDefaultSettings().domainBlacklist,
+    ...(storedSettings as Partial<ExtensionSettings>),
+    domainBlacklist:
+      (storedSettings.domainBlacklist as string[] | undefined) ?? getDefaultSettings().domainBlacklist,
   };
 }
 

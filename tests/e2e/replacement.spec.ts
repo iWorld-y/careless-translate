@@ -53,7 +53,7 @@ async function configureExtension(page: Page, extensionId: string): Promise<void
   await page.goto(`chrome-extension://${extensionId}/options.html`);
   await page.getByLabel("API Key").fill("test-api-key");
   await page.getByLabel("LLM Endpoint").fill(API_ENDPOINT);
-  await page.getByRole("combobox", { name: "模型" }).fill("gpt-4o-mini");
+  await page.getByRole("textbox", { name: "模型" }).fill("gpt-4o-mini");
   await page.getByRole("button", { name: "保存设置" }).click();
   await expect(page.getByRole("status")).toContainText("设置已保存");
 }
@@ -105,27 +105,31 @@ test("replaces only the selected region and toggles with Alt+A", async () => {
       ],
     });
 
+    const modelRequests: Array<Record<string, unknown>> = [];
+
     await context.route(API_ENDPOINT, async (route) => {
+      const requestBody: string = route.request().postData() ?? "{}";
+
+      modelRequests.push(JSON.parse(requestBody) as Record<string, unknown>);
+
+      const prompt: string = (JSON.parse(requestBody) as { messages?: Array<{ content?: string }> }).messages?.[0]?.content ?? "";
+
+      // 两阶段：规划请求返回映射表，确认请求返回该段最终替换列表。
+      const responseContent: string = prompt.includes("vocabulary planner")
+        ? JSON.stringify({
+            plan: [{ paragraphId: "p-001", source: "建议", target: "suggestion" }],
+          })
+        : JSON.stringify({
+            replacements: [{ source: "建议", target: "suggestion" }],
+          });
+
       await route.fulfill({
         contentType: "application/json",
         body: JSON.stringify({
           choices: [
             {
               message: {
-                content: JSON.stringify({
-                  paragraphs: [
-                    {
-                      paragraphId: "p-001",
-                      replacements: [
-                        {
-                          source: "建议",
-                          target: "suggestion",
-                          level: "intermediate",
-                        },
-                      ],
-                    },
-                  ],
-                }),
+                content: responseContent,
               },
             },
           ],
@@ -174,6 +178,12 @@ test("replaces only the selected region and toggles with Alt+A", async () => {
 
     await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
     await expect(articlePage.locator("article p")).toContainText("建议");
+
+    // 请求载荷不含 difficulty/density 字段（ Breaking 契约变更的守护断言）。
+    for (const requestBody of modelRequests) {
+      expect(requestBody).not.toHaveProperty("difficulty");
+      expect(requestBody).not.toHaveProperty("density");
+    }
   } finally {
     server.close();
 
