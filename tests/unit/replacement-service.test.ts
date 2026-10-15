@@ -11,6 +11,8 @@ const SETTINGS = {
   model: "gpt-4o-mini",
 };
 
+const PARAGRAPH_TEXT = "插件自动识别页面正文文本，调用模型生成替换建议。";
+
 function buildRequest(overrides: Partial<ReplacementRequest> = {}): ReplacementRequest {
   return {
     pageUrl: "https://example.com/article/123",
@@ -18,7 +20,7 @@ function buildRequest(overrides: Partial<ReplacementRequest> = {}): ReplacementR
     paragraphs: [
       {
         paragraphId: "p-001",
-        text: "插件自动识别页面正文文本，调用模型生成替换建议。",
+        text: PARAGRAPH_TEXT,
       },
     ],
     ...overrides,
@@ -96,7 +98,7 @@ describe("createReplacementService: two-phase flow", () => {
 });
 
 describe("createReplacementService: plan cache", () => {
-  it("reuses the host-level plan and skips planning on the second request", async () => {
+  it("reuses the host-level plan and skips both phases on the second request", async () => {
     const prompts: string[] = [];
 
     const service = createReplacementService({
@@ -114,15 +116,16 @@ describe("createReplacementService: plan cache", () => {
     });
 
     await service.getReplacements(buildRequest());
-    await service.getReplacements(
+    const second = await service.getReplacements(
       buildRequest({
-        // 同主机不同路径，映射仍应命中
+        // 同主机不同路径，同段落原文仍应全缓存命中
         pageUrl: "https://example.com/another-article",
       }),
     );
 
     expect(prompts.filter((prompt) => prompt.includes("vocabulary planner"))).toHaveLength(1);
-    expect(prompts.filter((prompt) => prompt.includes("finalizing"))).toHaveLength(2);
+    expect(prompts.filter((prompt) => prompt.includes("finalizing"))).toHaveLength(1);
+    expect(second.paragraphs[0]?.replacements[0]).toEqual({ source: "识别", target: "identify" });
   });
 
   it("plans only for paragraphs missing from the cached plan", async () => {
@@ -135,7 +138,12 @@ describe("createReplacementService: plan cache", () => {
         prompts.push(request.prompt);
 
         if (request.prompt.includes("vocabulary planner")) {
-          return planningResponse();
+          return JSON.stringify({
+            plan: [
+              { paragraphId: "p-001", source: "识别", target: "identify" },
+              { paragraphId: "p-002", source: "词汇", target: "vocabulary" },
+            ],
+          });
         }
 
         return confirmationResponse();
@@ -146,7 +154,7 @@ describe("createReplacementService: plan cache", () => {
     await service.getReplacements(
       buildRequest({
         paragraphs: [
-          { paragraphId: "p-001", text: "插件自动识别页面正文文本，调用模型生成替换建议。" },
+          { paragraphId: "p-001", text: PARAGRAPH_TEXT },
           { paragraphId: "p-002", text: "第二段是新出现的段落文本，需要重新规划词汇。" },
         ],
       }),
@@ -157,6 +165,101 @@ describe("createReplacementService: plan cache", () => {
     expect(planningPrompts).toHaveLength(2);
     expect(planningPrompts[1]).toContain("p-002");
     expect(planningPrompts[1]).not.toContain("p-001");
+  });
+
+  it("does not collide when two different paragraphs are scanned as p-001 separately", async () => {
+    const planningTexts: string[] = [];
+
+    const service = createReplacementService({
+      cacheRepository: createMemoryCacheRepository(),
+      loadSettings: async () => SETTINGS,
+      requestModel: async (request: ModelRequest) => {
+        if (request.prompt.includes("vocabulary planner")) {
+          planningTexts.push(request.prompt);
+
+          return JSON.stringify({
+            plan: [{ paragraphId: "p-001", source: "第一段", target: "first" }],
+          });
+        }
+
+        return JSON.stringify({ replacements: [{ source: "第一段", target: "first" }] });
+      },
+    });
+
+    await service.getReplacements(
+      buildRequest({
+        paragraphs: [{ paragraphId: "p-001", text: "段落甲的独特内容。" }],
+      }),
+    );
+    const second = await service.getReplacements(
+      buildRequest({
+        // 两次单独扫描都被编为 p-001，但原文不同，不得互相命中
+        paragraphs: [{ paragraphId: "p-001", text: "段落乙的独特内容。" }],
+      }),
+    );
+
+    expect(planningTexts).toHaveLength(2);
+    expect(second.paragraphs[0]?.replacements).toEqual([]);
+  });
+});
+
+describe("createReplacementService: reshow", () => {
+  it("returns cached results without any model call and empty for cache misses", async () => {
+    let callCount: number = 0;
+
+    const service = createReplacementService({
+      cacheRepository: createMemoryCacheRepository(),
+      loadSettings: async () => SETTINGS,
+      requestModel: async (request: ModelRequest) => {
+        callCount += 1;
+
+        if (request.prompt.includes("vocabulary planner")) {
+          return planningResponse();
+        }
+
+        return confirmationResponse();
+      },
+    });
+
+    await service.getReplacements(buildRequest());
+
+    const reshow = await service.getReplacements(
+      buildRequest({
+        source: "reshow",
+        paragraphs: [
+          { paragraphId: "p-001", text: PARAGRAPH_TEXT },
+          { paragraphId: "p-002", text: "未命中缓存的另一段原文。" },
+        ],
+      }),
+    );
+
+    expect(callCount).toBe(2);
+    expect(reshow.paragraphs[0]?.replacements).toEqual([{ source: "识别", target: "identify" }]);
+    expect(reshow.paragraphs[1]?.replacements).toEqual([]);
+  });
+
+  it("makes zero model calls when the cache was never populated", async () => {
+    let callCount: number = 0;
+
+    const service = createReplacementService({
+      cacheRepository: createMemoryCacheRepository(),
+      loadSettings: async () => SETTINGS,
+      requestModel: async () => {
+        callCount += 1;
+
+        throw new Error("should not be called");
+      },
+    });
+
+    const reshow = await service.getReplacements(
+      buildRequest({
+        source: "reshow",
+        paragraphs: [{ paragraphId: "p-001", text: "从未请求过的段落。" }],
+      }),
+    );
+
+    expect(callCount).toBe(0);
+    expect(reshow.paragraphs[0]?.replacements).toEqual([]);
   });
 });
 

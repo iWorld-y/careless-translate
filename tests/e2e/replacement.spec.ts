@@ -160,19 +160,22 @@ test("replaces only the selected region and toggles with Alt+A", async () => {
     await expect(articlePage.locator("pre [data-cn]")).toHaveCount(0);
     await expect(articlePage.locator("h1 [data-cn]")).toHaveCount(0);
 
-    // 无新框选再按 Alt+A：区域内还原。
+    // 无新框选再按 Alt+A：累积段落全部还原。
     await clearSelection(articlePage);
     await pressAltA(articlePage);
 
     await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
     await expect(articlePage.locator("article p")).toContainText("建议");
 
-    // 再按：再次换词（区域记忆仍在）。
+    // 再按：全部重显，走后台缓存（重显阶段模型请求计数不增长）。
+    const requestCountBeforeReshow: number = modelRequests.length;
     await pressAltA(articlePage);
 
     await expect(articlePage.locator("article p [data-cn]")).toHaveCount(1);
+    await expect(articlePage.locator("article p [data-cn]")).toContainText("suggestion");
+    expect(modelRequests.length).toBe(requestCountBeforeReshow);
 
-    // 再按：还原，回到原文。
+    // 再按：还原，回到原文（复原/重显继续翻转）。
     await clearSelection(articlePage);
     await pressAltA(articlePage);
 

@@ -1,6 +1,12 @@
 import type { ParagraphInput, ParagraphReplacement, ReplacementItem } from "../domain/types";
 import type { ReplacementResponse } from "../shared/message";
 
+/** 单段规划条目：键为段落原文（缓存寻址用），planned 是阶段一选词，confirmed 是阶段二确认结果。 */
+export interface PlannedParagraphEntry {
+  planned: PlannedWord[];
+  confirmed: ReplacementItem[] | null;
+}
+
 /** 英文虚词黑名单：这类 target 无学习价值且破坏阅读，清洗时直接丢弃。 */
 const FUNCTION_WORD_TARGETS: ReadonlySet<string> = new Set([
   "the",
@@ -181,8 +187,8 @@ export interface PlannedWord {
 export interface VocabularyPlan {
   /** 中文词 → 英文词的映射；同一中文词只保留第一个出现的映射。 */
   mapping: Map<string, string>;
-  /** 每个段落命中的映射条目，保持规划顺序（顺序即优先级）。 */
-  byParagraph: Map<string, PlannedWord[]>;
+  /** 按段落原文寻址的规划条目，保持规划顺序（顺序即优先级）。 */
+  byParagraph: Map<string, PlannedParagraphEntry>;
 }
 
 export function parseVocabularyPlan(rawValue: string | unknown): VocabularyPlan {
@@ -194,7 +200,7 @@ export function parseVocabularyPlan(rawValue: string | unknown): VocabularyPlan 
       : [];
 
   const mapping: Map<string, string> = new Map();
-  const byParagraph: Map<string, PlannedWord[]> = new Map();
+  const byParagraph: Map<string, PlannedParagraphEntry> = new Map();
 
   for (const entry of candidateEntries) {
     if (!entry || typeof entry !== "object") {
@@ -224,10 +230,13 @@ export function parseVocabularyPlan(rawValue: string | unknown): VocabularyPlan 
     }
 
     if (typeof candidate.paragraphId === "string" && candidate.paragraphId) {
-      const paragraphWords: PlannedWord[] = byParagraph.get(candidate.paragraphId) ?? [];
+      const entry: PlannedParagraphEntry = byParagraph.get(candidate.paragraphId) ?? {
+        planned: [],
+        confirmed: null,
+      };
 
-      paragraphWords.push({ source, target: mapping.get(source)! });
-      byParagraph.set(candidate.paragraphId, paragraphWords);
+      entry.planned.push({ source, target: mapping.get(source)! });
+      byParagraph.set(candidate.paragraphId, entry);
     }
   }
 

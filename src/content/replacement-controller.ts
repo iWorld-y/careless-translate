@@ -6,6 +6,7 @@ import { restoreAll } from "./restore-manager";
 import { getEligibleTextNodes } from "./text-node-scanner";
 import {
   createReplacementRequestMessage,
+  type ReplacementRequestSource,
   type ReplacementResponse,
 } from "../shared/message";
 
@@ -24,8 +25,10 @@ export interface ReplacementControllerOptions {
 }
 
 export interface ReplacementController {
-  /** 对扫描范围内的段落发起换词；范围可以是整页 root 或框选涉及的段落容器列表。 */
-  scanAndReplace(scope: ReplacementScanScope, pageUrl: string): Promise<void>;
+  /** 对扫描范围内的段落发起换词；返回实际应用了替换的段落容器（换词失败或无替换项的不含在内）。 */
+  scanAndReplace(scope: ReplacementScanScope, pageUrl: string): Promise<HTMLElement[]>;
+  /** 对给定段落发起重显请求：只回缓存不发模型，返回重新应用了替换结果的段落容器。 */
+  reshowRegion(containers: HTMLElement[], pageUrl: string): Promise<HTMLElement[]>;
   restoreRegion(containers: HTMLElement[]): void;
   regionHasReplacement(containers: HTMLElement[]): boolean;
 }
@@ -74,27 +77,28 @@ export function createReplacementController(
   const hasManaged: HasManagedReplacementFn = options.hasManagedReplacement ?? hasManagedReplacement;
   const collectTextNodes: CollectTextNodesFn = options.collectTextNodes ?? getEligibleTextNodes;
 
-  async function scanAndReplace(scope: ReplacementScanScope, pageUrl: string): Promise<void> {
+  async function scanAndReplace(scope: ReplacementScanScope, pageUrl: string): Promise<HTMLElement[]> {
     if (isScanInFlight) {
-      return;
+      return [];
     }
 
     const settings = await loadSettingsFn();
 
     if (!settings.enabled) {
-      return;
+      return [];
     }
 
     const paragraphs: ParagraphDescriptor[] = collectParagraphs(scope, collectTextNodes);
 
     if (paragraphs.length === 0) {
-      return;
+      return [];
     }
 
     isScanInFlight = true;
     const removeSpinners: Array<() => void> = paragraphs.map((paragraph: ParagraphDescriptor) =>
       attachLoadingSpinner(paragraph.container),
     );
+    const appliedContainers: HTMLElement[] = [];
 
     try {
       const payload: ReplacementRequestPayload = {
@@ -111,7 +115,7 @@ export function createReplacementController(
 
       if (response?.error) {
         console.warn("[Careless Translate] 替换请求失败：", response.error);
-        return;
+        return [];
       }
 
       for (const paragraph of paragraphs) {
@@ -124,6 +128,7 @@ export function createReplacementController(
         }
 
         applyReplacementPlan(paragraph.container, paragraphResult.replacements, paragraph.paragraphId);
+        appliedContainers.push(paragraph.container);
       }
     } finally {
       isScanInFlight = false;
@@ -131,10 +136,69 @@ export function createReplacementController(
         removeSpinner();
       }
     }
+
+    return appliedContainers;
+  }
+
+  async function reshowRegion(containers: HTMLElement[], pageUrl: string): Promise<HTMLElement[]> {
+    const settings = await loadSettingsFn();
+
+    if (!settings.enabled || containers.length === 0) {
+      return [];
+    }
+
+    // 重显前提是容器处于原文态（全复原后）：collectParagraphs 会跳过仍处于替换态的容器。
+    const paragraphs: ParagraphDescriptor[] = collectParagraphs(containers, collectTextNodes);
+
+    if (paragraphs.length === 0) {
+      return [];
+    }
+
+    isScanInFlight = true;
+
+    try {
+      const payload: ReplacementRequestPayload & { source?: ReplacementRequestSource } = {
+        pageUrl,
+        model: settings.model,
+        source: "reshow",
+        paragraphs: paragraphs.map((paragraph: ParagraphDescriptor) => ({
+          paragraphId: paragraph.paragraphId,
+          text: paragraph.text,
+        })),
+      };
+      const response = (await sendMessage(
+        createReplacementRequestMessage(payload),
+      )) as ReplacementResponse;
+
+      if (response?.error) {
+        console.warn("[Careless Translate] 重显请求失败：", response.error);
+        return [];
+      }
+
+      const appliedContainers: HTMLElement[] = [];
+
+      for (const paragraph of paragraphs) {
+        const paragraphResult = response.paragraphs.find(
+          (item) => item.paragraphId === paragraph.paragraphId,
+        );
+
+        if (!paragraphResult || paragraphResult.replacements.length === 0) {
+          continue;
+        }
+
+        applyReplacementPlan(paragraph.container, paragraphResult.replacements, paragraph.paragraphId);
+        appliedContainers.push(paragraph.container);
+      }
+
+      return appliedContainers;
+    } finally {
+      isScanInFlight = false;
+    }
   }
 
   return {
     scanAndReplace,
+    reshowRegion,
     restoreRegion(containers: HTMLElement[]): void {
       for (const container of containers) {
         restore(container);

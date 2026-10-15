@@ -1,4 +1,4 @@
-import type { PlannedWord, VocabularyPlan } from "../llm/parser";
+import type { PlannedParagraphEntry, PlannedWord, VocabularyPlan } from "../llm/parser";
 
 export interface CacheRepository {
   get(key: string): Promise<VocabularyPlan | null>;
@@ -14,9 +14,12 @@ function clonePlan(plan: VocabularyPlan): VocabularyPlan {
   return {
     mapping: new Map(plan.mapping),
     byParagraph: new Map(
-      [...plan.byParagraph.entries()].map(([paragraphId, words]) => [
-        paragraphId,
-        words.map((word: PlannedWord) => ({ ...word })),
+      [...plan.byParagraph.entries()].map(([text, entry]) => [
+        text,
+        {
+          planned: entry.planned.map((word: PlannedWord) => ({ ...word })),
+          confirmed: entry.confirmed?.map((item) => ({ ...item })) ?? null,
+        } satisfies PlannedParagraphEntry,
       ]),
     ),
   };

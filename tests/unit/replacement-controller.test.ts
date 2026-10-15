@@ -131,6 +131,22 @@ describe("createReplacementController", () => {
     expect(controller.regionHasReplacement(region)).toBe(true);
   });
 
+  it("returns the containers where replacements were applied", async () => {
+    const { controller } = createDeps();
+    const page = buildPage();
+
+    const applied: HTMLElement[] = await controller.scanAndReplace(
+      [page.first, page.second],
+      "http://localhost/page",
+    );
+
+    expect(applied).toEqual([page.first, page.second]);
+
+    const appliedAfterError: HTMLElement[] = await controller.scanAndReplace([], "http://localhost/page");
+
+    expect(appliedAfterError).toEqual([]);
+  });
+
   it("restoreRegion does not touch content outside the region", async () => {
     const { controller } = createDeps();
     const page = buildPage();

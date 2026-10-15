@@ -3,6 +3,7 @@ import { buildConfirmationPrompt, buildPlanningPrompt } from "../llm/prompt";
 import {
   parseConfirmationResponse,
   parseVocabularyPlan,
+  type PlannedParagraphEntry,
   type PlannedWord,
   type VocabularyPlan,
 } from "../llm/parser";
@@ -63,7 +64,7 @@ export function createReplacementService(
     options.requestModel ??
     (async (request: ModelRequest): Promise<string> => requestReplacementModel(request));
 
-  /** 阶段一：加载（或新建）站点级词汇映射。 */
+  /** 阶段一：加载（或新建）站点级词汇映射。缓存条目按段落原文寻址。 */
   async function resolveVocabularyPlan(
     request: ReplacementRequest,
     paragraphs: ParagraphInput[],
@@ -77,9 +78,9 @@ export function createReplacementService(
     const plan: VocabularyPlan = cachedPlan ?? { mapping: new Map(), byParagraph: new Map() };
 
     const missingParagraphs: ParagraphInput[] = paragraphs.filter((paragraph: ParagraphInput) => {
-      const cachedEntries: PlannedWord[] | undefined = plan.byParagraph.get(paragraph.paragraphId);
+      const cachedEntry: PlannedParagraphEntry | undefined = plan.byParagraph.get(paragraph.text);
 
-      return !cachedEntries;
+      return !cachedEntry?.planned.length;
     });
 
     if (missingParagraphs.length === 0) {
@@ -100,8 +101,18 @@ export function createReplacementService(
       }
     }
 
-    for (const [paragraphId, words] of parsedPlan.byParagraph) {
-      plan.byParagraph.set(paragraphId, words);
+    for (const [paragraphId, parsedEntry] of parsedPlan.byParagraph) {
+      // 规划响应用段落 ID 标识段落，缓存用段落原文寻址：先把 ID 映射回原文再落缓存。
+      const matchedParagraph: ParagraphInput | undefined = missingParagraphs.find(
+        (paragraph: ParagraphInput) => paragraph.paragraphId === paragraphId,
+      );
+
+      if (matchedParagraph && !plan.byParagraph.get(matchedParagraph.text)?.planned.length) {
+        plan.byParagraph.set(matchedParagraph.text, {
+          planned: parsedEntry.planned,
+          confirmed: null,
+        });
+      }
     }
 
     await cacheRepository.set(cacheKey, plan);
@@ -139,32 +150,82 @@ export function createReplacementService(
   return {
     async getReplacements(request: ReplacementRequest): Promise<ReplacementResponse> {
       const settings = await loadReplacementSettings();
+      const isReshow: boolean = request.source === "reshow";
+
+      if (isReshow) {
+        // 重显请求只回缓存：命中段返回确认结果，未命中段返回空替换列表，不发起任何模型调用。
+        const cacheKey: string = buildVocabularyPlanCacheKey({
+          pageHost: extractPageHost(request.pageUrl),
+          model: settings.model || request.model,
+        });
+        const cachedPlan: VocabularyPlan | null = await cacheRepository.get(cacheKey);
+
+        return {
+          paragraphs: request.paragraphs.map((paragraph: ParagraphInput) => ({
+            paragraphId: paragraph.paragraphId,
+            replacements: cachedPlan?.byParagraph.get(paragraph.text)?.confirmed ?? [],
+          })),
+        };
+      }
+
       const plan: VocabularyPlan = await resolveVocabularyPlan(request, request.paragraphs, settings);
+      const cacheKey: string = buildVocabularyPlanCacheKey({
+        pageHost: extractPageHost(request.pageUrl),
+        model: settings.model || request.model,
+      });
+
+      // 已有确认结果的段落直接用缓存，仅对未确认段落进入并发确认。
+      const cachedReplacements: Array<ParagraphReplacement | null> = request.paragraphs.map(
+        (paragraph: ParagraphInput): ParagraphReplacement | null => {
+          const entry: PlannedParagraphEntry | undefined = plan.byParagraph.get(paragraph.text);
+
+          if (!entry?.confirmed) {
+            return null;
+          }
+
+          return { paragraphId: paragraph.paragraphId, replacements: entry.confirmed };
+        },
+      );
+      const pendingIndexes: number[] = cachedReplacements
+        .map((result: ParagraphReplacement | null, index: number) => (result === null ? index : -1))
+        .filter((index: number) => index >= 0);
 
       // 阶段二：并发确认，但保持输入顺序回填结果，响应与段落一一对应。
-      const results: Array<ParagraphReplacement | null> = new Array(request.paragraphs.length).fill(null);
       let nextIndex: number = 0;
 
       async function worker(): Promise<void> {
-        while (nextIndex < request.paragraphs.length) {
-          const index: number = nextIndex;
+        while (nextIndex < pendingIndexes.length) {
+          const index: number = pendingIndexes[nextIndex]!;
           nextIndex += 1;
           const paragraph: ParagraphInput = request.paragraphs[index]!;
-
-          results[index] = await confirmParagraph(
+          const result: ParagraphReplacement = await confirmParagraph(
             paragraph,
-            plan.byParagraph.get(paragraph.paragraphId) ?? [],
+            plan.byParagraph.get(paragraph.text)?.planned ?? [],
             settings,
             request.model,
           );
+          const entry: PlannedParagraphEntry | undefined = plan.byParagraph.get(paragraph.text);
+
+          if (entry) {
+            entry.confirmed = result.replacements;
+          } else {
+            plan.byParagraph.set(paragraph.text, { planned: [], confirmed: result.replacements });
+          }
+
+          cachedReplacements[index] = result;
+
+          await cacheRepository.set(cacheKey, plan);
         }
       }
 
-      const workerCount: number = Math.min(MAX_PARALLEL_MODEL_REQUESTS, request.paragraphs.length);
-      await Promise.all(Array.from({ length: workerCount }, () => worker()));
+      const workerCount: number = Math.min(MAX_PARALLEL_MODEL_REQUESTS, pendingIndexes.length);
+
+      if (workerCount > 0) {
+        await Promise.all(Array.from({ length: workerCount }, () => worker()));
+      }
 
       return {
-        paragraphs: results as ParagraphReplacement[],
+        paragraphs: cachedReplacements as ParagraphReplacement[],
       };
     },
   };

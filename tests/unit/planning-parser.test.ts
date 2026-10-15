@@ -41,11 +41,12 @@ describe("parseVocabularyPlan", () => {
 
     expect(plan.mapping.get("科学")).toBe("science");
     expect(plan.mapping.get("历史")).toBe("history");
-    expect(plan.byParagraph.get("p-001")).toEqual([{ source: "科学", target: "science" }]);
-    expect(plan.byParagraph.get("p-002")).toEqual([
+    expect(plan.byParagraph.get("p-001")?.planned).toEqual([{ source: "科学", target: "science" }]);
+    expect(plan.byParagraph.get("p-002")?.planned).toEqual([
       { source: "科学", target: "science" },
       { source: "历史", target: "history" },
     ]);
+    expect(plan.byParagraph.get("p-001")?.confirmed).toBeNull();
   });
 
   it("keeps the first mapping when the same source maps to conflicting targets", () => {
@@ -59,7 +60,7 @@ describe("parseVocabularyPlan", () => {
     const plan = parseVocabularyPlan(raw);
 
     expect(plan.mapping.get("科学")).toBe("science");
-    expect(plan.byParagraph.get("p-002")).toEqual([{ source: "科学", target: "science" }]);
+    expect(plan.byParagraph.get("p-002")?.planned).toEqual([{ source: "科学", target: "science" }]);
   });
 
   it("drops plan entries with non-Latin or function-word targets", () => {

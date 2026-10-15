@@ -32,10 +32,14 @@ export function createSetPageModeMessage(mode: PageMode): SetPageModeMessage {
   };
 }
 
+/** 请求来源：replace 走正常换词流程；reshow 只回缓存不发模型。 */
+export type ReplacementRequestSource = "replace" | "reshow";
+
 export interface ReplacementRequest {
   pageUrl: string;
   model: string;
   paragraphs: ParagraphInput[];
+  source?: ReplacementRequestSource;
 }
 
 export interface ReplacementRequestMessage {
