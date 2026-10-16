@@ -7,10 +7,12 @@ import { createServer, type Server } from "node:http";
 
 import { chromium, expect, test, type BrowserContext, type Page } from "@playwright/test";
 
+import type { ParagraphInput, ReplacementItem } from "../../src/domain/types";
+
 const CURRENT_DIR: string = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT: string = resolve(CURRENT_DIR, "../..");
 const EXTENSION_PATH: string = join(PROJECT_ROOT, ".output/chrome-mv3");
-const ARTICLE_PATH: string = join(CURRENT_DIR, "fixtures/article.html");
+const ARTICLE_PATH: string = join(CURRENT_DIR, "fixtures/manual-playground.html");
 const API_ENDPOINT: string = "https://api.longcat.chat/openai/v1/chat/completions";
 
 const PNPM_CLI: readonly string[] = (process.env.PNPM_CLI ?? "pnpm").split(" ").filter(Boolean);
@@ -33,7 +35,7 @@ async function createFixtureServer(): Promise<{ server: Server; url: string }> {
 
       resolveServer({
         server,
-        url: `http://127.0.0.1:${address.port}/tests/e2e/fixtures/article.html`,
+        url: `http://127.0.0.1:${address.port}/manual-playground.html`,
       });
     });
   });
@@ -58,10 +60,11 @@ async function configureExtension(page: Page, extensionId: string): Promise<void
   await expect(page.getByRole("status")).toContainText("设置已保存");
 }
 
-/** 在页面上框选第一个 <p> 的部分文字（选区只覆盖段落一部分，验证整段处理）。 */
-async function selectFirstParagraph(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const paragraph: HTMLParagraphElement | null = document.querySelector("article p");
+/** 框选指定段落的部分文字，验证按整个段落处理。 */
+async function selectParagraph(page: Page, index: number = 0): Promise<void> {
+  await page.evaluate((paragraphIndex: number) => {
+    const paragraph: HTMLParagraphElement | null =
+      document.querySelectorAll<HTMLParagraphElement>("article p")[paragraphIndex] ?? null;
     const textNode: Node | null = paragraph?.firstChild ?? null;
 
     if (!paragraph || !textNode) {
@@ -74,7 +77,7 @@ async function selectFirstParagraph(page: Page): Promise<void> {
     range.setEnd(textNode, 3);
     window.getSelection()?.removeAllRanges();
     window.getSelection()?.addRange(range);
-  });
+  }, index);
 }
 
 async function clearSelection(page: Page): Promise<void> {
@@ -87,13 +90,14 @@ async function pressAltA(page: Page): Promise<void> {
   await page.keyboard.press("Alt+a");
 }
 
-test("replaces only the selected region and toggles with Alt+A", async () => {
+test("replaces only the selected region and alternates with Alt+A", async () => {
   execFileSync(PNPM_CLI[0]!, PNPM_CLI.slice(1).concat(["build"]), { cwd: PROJECT_ROOT, stdio: "inherit" });
 
   const { server, url } = await createFixtureServer();
   const userDataDir: string = await mkdtemp(join(tmpdir(), "careless-translate-e2e-"));
 
   let context: BrowserContext | null = null;
+  let releaseSlowConfirmation: () => void = () => {};
 
   try {
     context = await chromium.launchPersistentContext(userDataDir, {
@@ -106,6 +110,21 @@ test("replaces only the selected region and toggles with Alt+A", async () => {
     });
 
     const modelRequests: Array<Record<string, unknown>> = [];
+    const replacements: ReplacementItem[] = [
+      { source: "建议", target: "suggestion" },
+      { source: "收集", target: "collect" },
+      { source: "查阅", target: "consult" },
+      { source: "记录", target: "record" },
+      { source: "性能", target: "performance" },
+      { source: "耐心", target: "patience" },
+    ];
+    let notifySlowConfirmation!: () => void;
+    const slowConfirmationStarted: Promise<void> = new Promise((resolve) => {
+      notifySlowConfirmation = resolve;
+    });
+    const slowConfirmationReleased: Promise<void> = new Promise((resolve) => {
+      releaseSlowConfirmation = resolve;
+    });
 
     await context.route(API_ENDPOINT, async (route) => {
       const requestBody: string = route.request().postData() ?? "{}";
@@ -114,14 +133,26 @@ test("replaces only the selected region and toggles with Alt+A", async () => {
 
       const prompt: string = (JSON.parse(requestBody) as { messages?: Array<{ content?: string }> }).messages?.[0]?.content ?? "";
 
-      // 两阶段：规划请求返回映射表，确认请求返回该段最终替换列表。
-      const responseContent: string = prompt.includes("vocabulary planner")
-        ? JSON.stringify({
-            plan: [{ paragraphId: "p-001", source: "建议", target: "suggestion" }],
-          })
-        : JSON.stringify({
-            replacements: [{ source: "建议", target: "suggestion" }],
-          });
+      let responseContent: string;
+      if (prompt.includes("vocabulary planner")) {
+        const paragraphs = JSON.parse(prompt.split("Paragraphs: ")[1]!) as ParagraphInput[];
+        responseContent = JSON.stringify({
+          plan: paragraphs.flatMap((paragraph: ParagraphInput) => {
+            const replacement: ReplacementItem | undefined = replacements.find((item: ReplacementItem) =>
+              paragraph.text.includes(item.source),
+            );
+            return replacement ? [{ paragraphId: paragraph.paragraphId, ...replacement }] : [];
+          }),
+        });
+      } else {
+        const paragraph = JSON.parse(prompt.match(/^Paragraph: (.+)$/m)![1]!) as ParagraphInput;
+        const candidates = JSON.parse(prompt.match(/^Candidates: (.+)$/m)![1]!) as ReplacementItem[];
+        if (paragraph.text.includes("耐心")) {
+          notifySlowConfirmation();
+          await slowConfirmationReleased;
+        }
+        responseContent = JSON.stringify({ replacements: candidates });
+      }
 
       await route.fulfill({
         contentType: "application/json",
@@ -145,6 +176,8 @@ test("replaces only the selected region and toggles with Alt+A", async () => {
     const articlePage: Page = await context.newPage();
 
     await articlePage.goto(url);
+    const originalFirst: string | null = await articlePage.locator("article p").nth(0).textContent();
+    const originalSecond: string | null = await articlePage.locator("article p").nth(1).textContent();
 
     // 新交互：页面加载不自动替换；无框选按 Alt+A 也不生效。
     await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
@@ -152,7 +185,7 @@ test("replaces only the selected region and toggles with Alt+A", async () => {
     await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
 
     // 框选第一个段落的一部分 + Alt+A：整段替换，pre 区域不受影响。
-    await selectFirstParagraph(articlePage);
+    await selectParagraph(articlePage);
     await pressAltA(articlePage);
 
     await expect(articlePage.locator("article p [data-cn]")).toHaveCount(1);
@@ -160,27 +193,81 @@ test("replaces only the selected region and toggles with Alt+A", async () => {
     await expect(articlePage.locator("pre [data-cn]")).toHaveCount(0);
     await expect(articlePage.locator("h1 [data-cn]")).toHaveCount(0);
 
-    // 无新框选再按 Alt+A：累积段落全部还原。
-    await clearSelection(articlePage);
+    // 第二次即使框选新段落，也只还原，不触发新段落换词。
+    const requestCountAfterFirst: number = modelRequests.length;
+    await selectParagraph(articlePage, 1);
     await pressAltA(articlePage);
 
     await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
-    await expect(articlePage.locator("article p")).toContainText("建议");
+    expect(await articlePage.locator("article p").nth(0).textContent()).toBe(originalFirst);
+    expect(await articlePage.locator("article p").nth(1).textContent()).toBe(originalSecond);
+    expect(modelRequests).toHaveLength(requestCountAfterFirst);
 
-    // 再按：全部重显，走后台缓存（重显阶段模型请求计数不增长）。
+    // 第三次处理新框选，同时从缓存重显先前段落；第四次统一还原。
+    await selectParagraph(articlePage, 1);
+    await pressAltA(articlePage);
+    await expect(articlePage.locator("article p [data-cn]")).toHaveCount(2);
+    await expect(articlePage.locator("article p").nth(1)).toContainText("collect");
+    await clearSelection(articlePage);
+    await pressAltA(articlePage);
+    await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
+
+    // 第五次重显不增加模型请求，第六次逐字符恢复原文。
     const requestCountBeforeReshow: number = modelRequests.length;
     await pressAltA(articlePage);
 
-    await expect(articlePage.locator("article p [data-cn]")).toHaveCount(1);
-    await expect(articlePage.locator("article p [data-cn]")).toContainText("suggestion");
+    await expect(articlePage.locator("article p [data-cn]")).toHaveCount(2);
     expect(modelRequests.length).toBe(requestCountBeforeReshow);
+    await pressAltA(articlePage);
+    await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
+    expect(await articlePage.locator("article p").nth(0).textContent()).toBe(originalFirst);
+    expect(await articlePage.locator("article p").nth(1).textContent()).toBe(originalSecond);
 
-    // 再按：还原，回到原文（复原/重显继续翻转）。
+    // 第七次混合显示后追加动态段落，第八次一并还原，观察回调不能重新换词。
+    await pressAltA(articlePage);
+    await expect(articlePage.locator("[data-cn]")).toHaveCount(2);
+    await articlePage.getByRole("button", { name: "添加一段新文字" }).click();
+    await expect(articlePage.locator("#dynamic-list [data-cn]")).toHaveCount(1);
+    const requestCountAfterDynamic: number = modelRequests.length;
+    await pressAltA(articlePage);
+    await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
+    await articlePage.waitForTimeout(1100);
+    await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
+    expect(modelRequests).toHaveLength(requestCountAfterDynamic);
+    await pressAltA(articlePage);
+    await expect(articlePage.locator("[data-cn]")).toHaveCount(3);
+    expect(modelRequests).toHaveLength(requestCountAfterDynamic);
+    await pressAltA(articlePage);
+    await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
+
+    // 原文模式追加内容不请求模型；慢请求期间的第十二次按键立即还原。
+    await articlePage.evaluate(() => {
+      const paragraph: HTMLParagraphElement = document.createElement("p");
+      paragraph.id = "slow-paragraph";
+      paragraph.textContent = "新的段落需要耐心，等待结果时也可以立即显示原文。";
+      document.querySelector("article")!.append(paragraph);
+    });
+    await articlePage.waitForTimeout(1100);
+    expect(modelRequests).toHaveLength(requestCountAfterDynamic);
+    const slowIndex: number = await articlePage.locator("article p").count() - 1;
+    await selectParagraph(articlePage, slowIndex);
+    await pressAltA(articlePage);
+    await slowConfirmationStarted;
     await clearSelection(articlePage);
     await pressAltA(articlePage);
-
     await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
-    await expect(articlePage.locator("article p")).toContainText("建议");
+    await expect(articlePage.locator(".careless-translate-spinner")).toHaveCount(0);
+
+    // 第十三次等待旧请求填充缓存，再重显；第十四次仍能完整还原。
+    const requestCountBeforeRelease: number = modelRequests.length;
+    await pressAltA(articlePage);
+    releaseSlowConfirmation();
+    await expect(articlePage.locator("#slow-paragraph [data-cn]")).toHaveText("patience");
+    await expect(articlePage.locator("[data-cn]")).toHaveCount(4);
+    expect(modelRequests).toHaveLength(requestCountBeforeRelease);
+    await pressAltA(articlePage);
+    await expect(articlePage.locator("[data-cn]")).toHaveCount(0);
+    await expect(articlePage.locator("#slow-paragraph")).toHaveText("新的段落需要耐心，等待结果时也可以立即显示原文。");
 
     // 请求载荷不含 difficulty/density 字段（ Breaking 契约变更的守护断言）。
     for (const requestBody of modelRequests) {
@@ -188,6 +275,7 @@ test("replaces only the selected region and toggles with Alt+A", async () => {
       expect(requestBody).not.toHaveProperty("density");
     }
   } finally {
+    releaseSlowConfirmation();
     server.close();
 
     if (context) {

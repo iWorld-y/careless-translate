@@ -4,8 +4,6 @@ import { loadSettings } from "../src/config/storage";
 import { observeContentMutations } from "../src/content/mutation-observer";
 import { detectPageRoot } from "../src/content/page-detector";
 import { createReplacementController } from "../src/content/replacement-controller";
-import { hasManagedReplacement } from "../src/content/replacement-engine";
-import { restoreAll } from "../src/content/restore-manager";
 import { collectSelectionTextNodes, getActiveRange } from "../src/content/selection-collector";
 import { createSelectionTrigger } from "../src/content/selection-trigger";
 import { ensureTooltip } from "../src/content/tooltip";
@@ -33,7 +31,7 @@ async function main(): Promise<void> {
   const pageRoot: HTMLElement = detectedRoot;
   const settings = await loadSettings();
   const controller = createReplacementController();
-  const triggerSelectionReplacement = createSelectionTrigger({
+  const selectionTrigger = createSelectionTrigger({
     controller,
     pageRoot,
   });
@@ -45,7 +43,7 @@ async function main(): Promise<void> {
       "type" in message &&
       message.type === TOGGLE_ORIGINAL_MODE_MESSAGE
     ) {
-      restoreAll(pageRoot);
+      void selectionTrigger.setPageMode("original");
     }
 
     if (
@@ -56,13 +54,7 @@ async function main(): Promise<void> {
     ) {
       const pageModeMessage: SetPageModeMessage = message as SetPageModeMessage;
 
-      if (pageModeMessage.mode === "original") {
-        restoreAll(pageRoot);
-      }
-
-      if (pageModeMessage.mode === "mixed") {
-        void controller.scanAndReplace(pageRoot, window.location.href);
-      }
+      void selectionTrigger.setPageMode(pageModeMessage.mode);
     }
 
     return false;
@@ -79,21 +71,14 @@ async function main(): Promise<void> {
           return;
         }
 
-        void triggerSelectionReplacement();
+        void selectionTrigger.toggle();
       }
     },
     { capture: true },
   );
 
   observeContentMutations(pageRoot, (nodes: HTMLElement[]) => {
-    // 动态插入的内容保持自动替换（它们出现在用户已选择混合模式的页面上）。
-    for (const node of nodes) {
-      if (hasManagedReplacement(node) || !hasManagedReplacement(pageRoot)) {
-        continue;
-      }
-
-      void controller.scanAndReplace(node, window.location.href);
-    }
+    void selectionTrigger.replaceDynamicContent(nodes);
   });
 
   console.info("Careless Translate content script ready");

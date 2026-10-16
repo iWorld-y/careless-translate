@@ -171,4 +171,66 @@ describe("createReplacementController", () => {
     expect(sendMessage).not.toHaveBeenCalled();
     expect(controller).toBeDefined();
   });
+
+  it("restoring clears pending spinners and prevents a late replacement response", async () => {
+    const page = buildPage();
+    let resolveResponse!: (value: unknown) => void;
+    const response: Promise<unknown> = new Promise((resolve) => {
+      resolveResponse = resolve;
+    });
+    const controller = createReplacementController({
+      loadSettings: async () => settings,
+      sendMessage: async () => response,
+    });
+    const pending: Promise<HTMLElement[]> = controller.scanAndReplace([page.first], "http://localhost/page");
+    await vi.waitFor(() => expect(page.first.querySelector(".careless-translate-spinner")).not.toBeNull());
+
+    controller.restoreRegion([page.first]);
+    const spinnerAfterRestore: Element | null = page.first.querySelector(".careless-translate-spinner");
+    resolveResponse({
+      paragraphs: [{ paragraphId: "p-001", replacements: [{ source: "第一段", target: "english" }] }],
+    });
+    const applied: HTMLElement[] = await pending;
+
+    expect(spinnerAfterRestore).toBeNull();
+    expect(applied).toEqual([]);
+    expect(page.first.textContent).toBe("第一段内容");
+  });
+
+  it("restoring prevents a late cache reshow response", async () => {
+    const page = buildPage();
+    let resolveResponse!: (value: unknown) => void;
+    const response: Promise<unknown> = new Promise((resolve) => {
+      resolveResponse = resolve;
+    });
+    const sendMessage = vi.fn(async () => response);
+    const controller = createReplacementController({ loadSettings: async () => settings, sendMessage });
+    const pending: Promise<HTMLElement[]> = controller.reshowRegion([page.first], "http://localhost/page");
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
+    controller.restoreRegion([page.first]);
+    resolveResponse({
+      paragraphs: [{ paragraphId: "p-001", replacements: [{ source: "第一段", target: "english" }] }],
+    });
+
+    expect(await pending).toEqual([]);
+    expect(page.first.textContent).toBe("第一段内容");
+  });
+
+  it("restoring while settings load prevents the pending request from starting", async () => {
+    const page = buildPage();
+    let resolveSettings!: (value: ExtensionSettings) => void;
+    const loadedSettings: Promise<ExtensionSettings> = new Promise((resolve) => {
+      resolveSettings = resolve;
+    });
+    const sendMessage = vi.fn(async () => ({ paragraphs: [] }));
+    const controller = createReplacementController({ loadSettings: async () => loadedSettings, sendMessage });
+    const pending: Promise<HTMLElement[]> = controller.scanAndReplace([page.first], "http://localhost/page");
+
+    controller.restoreRegion([page.first]);
+    resolveSettings(settings);
+    await pending;
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(page.first.querySelector(".careless-translate-spinner")).toBeNull();
+  });
 });

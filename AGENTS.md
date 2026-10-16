@@ -54,7 +54,7 @@ E2E 用例会自行执行 `pnpm build`、加载扩展并拦截模型端点。首
 
 ## 当前行为与架构约束
 
-- 页面初次加载时不自动换词。新框选以涉及的段落容器为单位处理；无新框选时，对已累积的段落执行还原或缓存重显。选区行为主要在 `src/content/selection-trigger.ts`，DOM 请求与应用流程在 `src/content/replacement-controller.ts`。
+- 页面初次加载时不自动换词。首次有效框选后，Option/Alt+A 固定交替显示换词和原文；换词轮次处理新框选并重显已有范围，还原轮次不受新框选影响。混合显示期间自动换词的动态段落加入同一范围，原文显示期间不自动换词。选区行为主要在 `src/content/selection-trigger.ts`，DOM 请求与应用流程在 `src/content/replacement-controller.ts`。
 - 后台换词分为词汇规划与段落确认两个阶段。当前缓存位于内存，按页面主机与模型分组，再用段落原文寻址；`reshow` 请求只能读取已确认结果，缓存未命中时跳过，不发起模型请求。
 - 设置保存在 `chrome.storage.local`，保留无 Chrome 环境下的内存回退。当前设置已移除 `difficulty` 和 `density`，读取旧配置时会清理两个字段。
 - popup 使用 `updateSettings` 即时持久化，并通过 `broadcastSetPageMode` 广播页面模式。options 区分草稿与已保存设置，取消更改恢复已存配置；连接测试使用当前草稿，不隐式保存。

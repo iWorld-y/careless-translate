@@ -1,5 +1,6 @@
 import type { ReplacementController } from "./replacement-controller";
-import { resolveParagraphContainer } from "./paragraph-builder";
+import { PARAGRAPH_HOST_SELECTORS, resolveParagraphContainer } from "./paragraph-builder";
+import { FRAGMENT_ATTRIBUTE } from "./replacement-engine";
 import { collectSelectionTextNodes, getActiveRange } from "./selection-collector";
 
 export type GetActiveRangeFn = typeof getActiveRange;
@@ -15,14 +16,14 @@ export interface SelectionTriggerOptions {
   reshowParagraphs?: (containers: HTMLElement[], pageUrl: string) => Promise<HTMLElement[]>;
 }
 
-/**
- * Alt+A 选区触发状态机（累积式切换）：
- * - 有新框选：选区内原文段落换词并加入累积集合，已换词段落整组还原并移出集合。
- * - 无新框选且处于换词相位：全部累积段落复原，转入可重显集合。
- * - 无新框选且处于原文相位：可重显段落从缓存重显，未命中静默跳过。
- * - 空选区组（选区落在不可替换区域）不动作。
- */
-export function createSelectionTrigger(options: SelectionTriggerOptions): () => Promise<void> {
+export interface SelectionTrigger {
+  toggle(): Promise<void>;
+  replaceDynamicContent(nodes: HTMLElement[]): Promise<void>;
+  setPageMode(mode: "original" | "mixed"): Promise<void>;
+}
+
+/** 在累计段落范围内交替显示换词和原文，并协调动态内容的换词。 */
+export function createSelectionTrigger(options: SelectionTriggerOptions): SelectionTrigger {
   const controller: ReplacementController = options.controller;
   const pageRoot: HTMLElement = options.pageRoot;
   const getPageUrl: () => string = options.getPageUrl ?? (() => window.location.href);
@@ -37,12 +38,33 @@ export function createSelectionTrigger(options: SelectionTriggerOptions): () => 
     (async (containers: HTMLElement[], pageUrl: string): Promise<HTMLElement[]> =>
       controller.reshowRegion(containers, pageUrl));
 
-  // 累积换词段落：当前处于换词状态、由框选逐段累积而来。
-  let replaceSet: HTMLElement[] = [];
-  // 可重显段落：最近一次全部复原的段落，按键后从缓存重显。
-  let reshowSet: HTMLElement[] = [];
-  // 无新框选时的按键相位：replaced 表示复原，original 表示重显。
-  let phase: "replaced" | "original" = "replaced";
+  const remembered: Set<HTMLElement> = new Set();
+  let isMixed: boolean = false;
+  let displayVersion: number = 0;
+  let pendingWork: Promise<void> = Promise.resolve();
+
+  function isCurrent(version: number): boolean {
+    return isMixed && version === displayVersion;
+  }
+
+  function enqueue(version: number, action: () => Promise<void>): Promise<void> {
+    const run = async (): Promise<void> => {
+      if (isCurrent(version)) {
+        await action();
+      }
+    };
+
+    pendingWork = pendingWork.then(run, run);
+    return pendingWork;
+  }
+
+  function forgetMisses(containers: HTMLElement[], applied: HTMLElement[]): void {
+    for (const container of containers) {
+      if (!applied.includes(container)) {
+        remembered.delete(container);
+      }
+    }
+  }
 
   function resolveSelectionContainers(range: Range): HTMLElement[] {
     const containers: HTMLElement[] = [];
@@ -60,90 +82,121 @@ export function createSelectionTrigger(options: SelectionTriggerOptions): () => 
     return containers;
   }
 
-  /** 选区分流：原文段换词入集合，已换词段整组还原出集合。 */
-  async function handleNewSelection(containers: HTMLElement[]): Promise<void> {
-    const replacedContainers: HTMLElement[] = containers.filter((container: HTMLElement) =>
-      controller.regionHasReplacement([container]),
-    );
-    const freshContainers: HTMLElement[] = containers.filter(
-      (container: HTMLElement) => !replacedContainers.includes(container),
-    );
-
-    if (replacedContainers.length > 0) {
-      controller.restoreRegion(replacedContainers);
-      replaceSet = replaceSet.filter(
-        (container: HTMLElement) => !replacedContainers.includes(container),
-      );
-    }
-
-    if (freshContainers.length === 0) {
-      return;
-    }
-
-    const applied: HTMLElement[] = await controller.scanAndReplace(freshContainers, getPageUrl());
-
-    for (const container of applied) {
-      if (!replaceSet.includes(container)) {
-        replaceSet.push(container);
-      }
-
-      const reshowIndex: number = reshowSet.indexOf(container);
-
-      if (reshowIndex >= 0) {
-        reshowSet.splice(reshowIndex, 1);
-      }
-    }
-  }
-
-  /** 无新框选：换词相位全部复原并转入可重显集合，原文相位从缓存重显。 */
-  async function toggleRememberedRegion(): Promise<void> {
-    const connectedReplace: HTMLElement[] = replaceSet.filter(
-      (container: HTMLElement) => container.isConnected,
-    );
-
-    if (phase === "replaced" && connectedReplace.length > 0) {
-      controller.restoreRegion(connectedReplace);
-      reshowSet = connectedReplace;
-      replaceSet = [];
-      phase = "original";
-
-      return;
-    }
-
-    const connectedReshow: HTMLElement[] = reshowSet.filter(
-      (container: HTMLElement) => container.isConnected,
-    );
-
-    if (connectedReshow.length === 0) {
-      return;
-    }
-
-    const applied: HTMLElement[] = await reshowParagraphs(connectedReshow, getPageUrl());
-
-    reshowSet = reshowSet.filter((container: HTMLElement) => !applied.includes(container));
-
-    for (const container of applied) {
-      if (!replaceSet.includes(container)) {
-        replaceSet.push(container);
+  async function toggle(): Promise<void> {
+    const previousSize: number = remembered.size;
+    for (const container of remembered) {
+      if (!container.isConnected) {
+        remembered.delete(container);
       }
     }
 
-    phase = "replaced";
-  }
+    if (previousSize > 0 && remembered.size === 0) {
+      isMixed = false;
+      displayVersion += 1;
+      controller.restoreRegion([]);
+    }
 
-  return async (): Promise<void> => {
+    if (isMixed) {
+      isMixed = false;
+      displayVersion += 1;
+      controller.restoreRegion([...remembered]);
+      return;
+    }
+
     const range: Range | null = getRange();
+    const selected: HTMLElement[] = range ? resolveSelectionContainers(range) : [];
 
-    if (range) {
-      const containers: HTMLElement[] = resolveSelectionContainers(range);
+    if (selected.length === 0 && remembered.size === 0) {
+      return;
+    }
 
-      if (containers.length > 0) {
-        await handleNewSelection(containers);
+    for (const container of selected) {
+      remembered.add(container);
+    }
 
-        return;
+    isMixed = true;
+    const version: number = ++displayVersion;
+
+    await enqueue(version, async (): Promise<void> => {
+      const cached: HTMLElement[] = [...remembered].filter((container: HTMLElement) =>
+        !selected.includes(container) && !controller.regionHasReplacement([container]),
+      );
+
+      if (cached.length > 0) {
+        const applied: HTMLElement[] = await reshowParagraphs(cached, getPageUrl());
+
+        if (!isCurrent(version)) {
+          return;
+        }
+
+        forgetMisses(cached, applied);
+      }
+
+      const fresh: HTMLElement[] = selected.filter((container: HTMLElement) =>
+        !controller.regionHasReplacement([container]),
+      );
+
+      if (fresh.length > 0) {
+        const applied: HTMLElement[] = await controller.scanAndReplace(fresh, getPageUrl());
+
+        if (isCurrent(version)) {
+          forgetMisses(fresh, applied);
+        }
+      }
+    });
+  }
+
+  async function replaceDynamicContent(nodes: HTMLElement[]): Promise<void> {
+    const version: number = displayVersion;
+
+    await enqueue(version, async (): Promise<void> => {
+      for (const node of nodes) {
+        if (!isCurrent(version)) {
+          return;
+        }
+
+        if (!node.isConnected || controller.regionHasReplacement([node])) {
+          continue;
+        }
+
+        const applied: HTMLElement[] = await controller.scanAndReplace(node, getPageUrl());
+
+        if (isCurrent(version)) {
+          for (const container of applied) {
+            remembered.add(container);
+          }
+        }
+      }
+    });
+  }
+
+  async function setPageMode(mode: "original" | "mixed"): Promise<void> {
+    isMixed = mode === "mixed";
+    const version: number = ++displayVersion;
+
+    if (!isMixed) {
+      controller.restoreRegion([pageRoot]);
+      return;
+    }
+
+    // 整页模式也接管已存在的换词片段，避免跳过它们后漏记还原范围。
+    for (const fragment of pageRoot.querySelectorAll<HTMLElement>(`[${FRAGMENT_ATTRIBUTE}]`)) {
+      const container: HTMLElement | null =
+        fragment.closest<HTMLElement>(PARAGRAPH_HOST_SELECTORS) ?? fragment.parentElement;
+      if (container) {
+        remembered.add(container);
       }
     }
 
-    await toggleRememberedRegion();
-  };
+    await enqueue(version, async (): Promise<void> => {
+      const applied: HTMLElement[] = await controller.scanAndReplace(pageRoot, getPageUrl());
+      if (isCurrent(version)) {
+        for (const container of applied) {
+          remembered.add(container);
+        }
+      }
+    });
+  }
+
+  return { toggle, replaceDynamicContent, setPageMode };
 }

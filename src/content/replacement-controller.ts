@@ -76,15 +76,18 @@ export function createReplacementController(
   const restore: RestoreFn = options.restore ?? restoreAll;
   const hasManaged: HasManagedReplacementFn = options.hasManagedReplacement ?? hasManagedReplacement;
   const collectTextNodes: CollectTextNodesFn = options.collectTextNodes ?? getEligibleTextNodes;
+  let responseVersion: number = 0;
+  let pendingIndicatorRemovers: Array<() => void> = [];
 
   async function scanAndReplace(scope: ReplacementScanScope, pageUrl: string): Promise<HTMLElement[]> {
     if (isScanInFlight) {
       return [];
     }
 
+    const requestVersion: number = responseVersion;
     const settings = await loadSettingsFn();
 
-    if (!settings.enabled) {
+    if (!settings.enabled || requestVersion !== responseVersion) {
       return [];
     }
 
@@ -98,6 +101,7 @@ export function createReplacementController(
     const removeSpinners: Array<() => void> = paragraphs.map((paragraph: ParagraphDescriptor) =>
       attachLoadingSpinner(paragraph.container),
     );
+    pendingIndicatorRemovers = removeSpinners;
     const appliedContainers: HTMLElement[] = [];
 
     try {
@@ -112,6 +116,10 @@ export function createReplacementController(
       const response = (await sendMessage(
         createReplacementRequestMessage(payload),
       )) as ReplacementResponse;
+
+      if (requestVersion !== responseVersion) {
+        return [];
+      }
 
       if (response?.error) {
         console.warn("[Careless Translate] 替换请求失败：", response.error);
@@ -132,6 +140,7 @@ export function createReplacementController(
       }
     } finally {
       isScanInFlight = false;
+      pendingIndicatorRemovers = [];
       for (const removeSpinner of removeSpinners) {
         removeSpinner();
       }
@@ -141,9 +150,10 @@ export function createReplacementController(
   }
 
   async function reshowRegion(containers: HTMLElement[], pageUrl: string): Promise<HTMLElement[]> {
+    const requestVersion: number = responseVersion;
     const settings = await loadSettingsFn();
 
-    if (!settings.enabled || containers.length === 0) {
+    if (!settings.enabled || containers.length === 0 || requestVersion !== responseVersion) {
       return [];
     }
 
@@ -169,6 +179,10 @@ export function createReplacementController(
       const response = (await sendMessage(
         createReplacementRequestMessage(payload),
       )) as ReplacementResponse;
+
+      if (requestVersion !== responseVersion) {
+        return [];
+      }
 
       if (response?.error) {
         console.warn("[Careless Translate] 重显请求失败：", response.error);
@@ -200,6 +214,13 @@ export function createReplacementController(
     scanAndReplace,
     reshowRegion,
     restoreRegion(containers: HTMLElement[]): void {
+      // 还原立即使旧响应失效，避免请求返回后重新插入换词内容。
+      responseVersion += 1;
+      for (const removeIndicator of pendingIndicatorRemovers) {
+        removeIndicator();
+      }
+      pendingIndicatorRemovers = [];
+
       for (const container of containers) {
         restore(container);
       }

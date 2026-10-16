@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getDefaultSettings } from "../../src/config/defaults";
 import { createReplacementController } from "../../src/content/replacement-controller";
+import { applyReplacementPlan } from "../../src/content/replacement-engine";
 import { createSelectionTrigger } from "../../src/content/selection-trigger";
+import type { ReplacementResponse } from "../../src/shared/message";
 
 function firstText(parent: ParentNode): Text {
   const node: Node | null = parent.firstChild;
@@ -28,7 +30,7 @@ function selectNodes(nodes: Text[]): void {
 function createHarness() {
   const sentPayloads: Array<Array<{ paragraphId: string; text: string }>> = [];
   const reshowPayloads: Array<Array<{ paragraphId: string; text: string }>> = [];
-  const sendMessage = vi.fn(async (message: unknown) => {
+  const sendMessage = vi.fn(async (message: unknown): Promise<ReplacementResponse> => {
     const request = message as {
       payload: { paragraphs: Array<{ paragraphId: string; text: string }>; source?: string };
     };
@@ -72,7 +74,7 @@ function buildPage(paragraphCount: number = 2): HTMLElement[] {
   return [...document.querySelectorAll("p")] as HTMLElement[];
 }
 
-describe("createSelectionTrigger cumulative state machine", () => {
+describe("createSelectionTrigger alternating page mode", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
     window.getSelection()?.removeAllRanges();
@@ -81,7 +83,7 @@ describe("createSelectionTrigger cumulative state machine", () => {
   it("does nothing without a selection and without a remembered region", async () => {
     const { controller, sendMessage } = createHarness();
     buildPage(1);
-    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+    const { toggle: trigger } = createSelectionTrigger({ controller, pageRoot: document.body });
 
     await trigger();
 
@@ -92,13 +94,15 @@ describe("createSelectionTrigger cumulative state machine", () => {
   it("accumulates replacements across separate selections", async () => {
     const { controller, sentPayloads } = createHarness();
     const [first, second]: HTMLElement[] = buildPage(2);
-    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+    const { toggle: trigger } = createSelectionTrigger({ controller, pageRoot: document.body });
 
     selectNodes([firstText(first)]);
     await trigger();
     expect(first.querySelector("[data-careless-fragment]")).not.toBeNull();
     expect(second.querySelector("[data-careless-fragment]")).toBeNull();
 
+    window.getSelection()?.removeAllRanges();
+    await trigger();
     selectNodes([firstText(second)]);
     await trigger();
     expect(sentPayloads).toHaveLength(2);
@@ -106,44 +110,43 @@ describe("createSelectionTrigger cumulative state machine", () => {
     expect(second.querySelector("[data-careless-fragment]")).not.toBeNull();
   });
 
-  it("re-selecting a replaced paragraph restores only that paragraph", async () => {
+  it("re-selecting a replaced paragraph on an even press restores the whole remembered group", async () => {
     const { controller, sentPayloads } = createHarness();
     const [first, second]: HTMLElement[] = buildPage(2);
-    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+    const { toggle: trigger } = createSelectionTrigger({ controller, pageRoot: document.body });
 
     selectNodes([firstText(first)]);
+    await trigger();
+    window.getSelection()?.removeAllRanges();
     await trigger();
     selectNodes([firstText(second)]);
     await trigger();
 
-    // 重新框选段落 A（token 内部）→ 只还原 A，B 保持
+    // 第四次按键始终还原整个累计范围，即使选区只包含 A 内部的 token。
     const tokenText: Text = firstText(first.querySelector("span[data-careless-fragment] span")!);
     selectNodes([tokenText]);
     await trigger();
 
     expect(first.textContent).toBe("第1段内容");
-    expect(second.querySelector("[data-careless-fragment]")).not.toBeNull();
+    expect(second.textContent).toBe("第2段内容");
     expect(sentPayloads).toHaveLength(2);
   });
 
-  it("press without selection restores all accumulated paragraphs, next press reshows from cache", async () => {
+  it("alternates the whole group for six presses without additional replacement requests", async () => {
     const { controller, sentPayloads, reshowPayloads, sendMessage } = createHarness();
     const [first, second]: HTMLElement[] = buildPage(2);
-    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+    const { toggle: trigger } = createSelectionTrigger({ controller, pageRoot: document.body });
 
-    selectNodes([firstText(first)]);
-    await trigger();
-    window.getSelection()?.removeAllRanges();
-    selectNodes([firstText(second)]);
+    selectNodes([firstText(first), firstText(second)]);
     await trigger();
     window.getSelection()?.removeAllRanges();
 
-    // 第三次按：全部复原
+    // 第二次按：全部复原。
     await trigger();
     expect(first.textContent).toBe("第1段内容");
     expect(second.textContent).toBe("第2段内容");
 
-    // 第四次按：全部重显，且只发 reshow 请求（缓存路径，无换词请求）
+    // 第三次按：全部重显，且只发 reshow 请求。
     const replaceCalls: number = sentPayloads.length;
     await trigger();
     expect(reshowPayloads).toHaveLength(1);
@@ -152,11 +155,55 @@ describe("createSelectionTrigger cumulative state machine", () => {
     expect(first.querySelector("[data-careless-fragment]")).not.toBeNull();
     expect(second.querySelector("[data-careless-fragment]")).not.toBeNull();
 
-    // 第五次按：再次全部复原（继续翻转）
+    // 第四、五、六次继续固定交替。
+    await trigger();
+    expect(first.textContent).toBe("第1段内容");
+    expect(second.textContent).toBe("第2段内容");
+    await trigger();
+    expect(first.querySelector("[data-careless-fragment]")).not.toBeNull();
+    expect(second.querySelector("[data-careless-fragment]")).not.toBeNull();
     await trigger();
     expect(first.textContent).toBe("第1段内容");
     expect(second.textContent).toBe("第2段内容");
     expect(sendMessage).toHaveBeenCalledTimes(3);
+  });
+
+  it("an even press restores the previous group instead of replacing a new selection", async () => {
+    const { controller, sentPayloads } = createHarness();
+    const [first, second]: HTMLElement[] = buildPage(2);
+    const { toggle: trigger } = createSelectionTrigger({ controller, pageRoot: document.body });
+
+    selectNodes([firstText(first)]);
+    await trigger();
+    selectNodes([firstText(second)]);
+    await trigger();
+
+    expect(first.textContent).toBe("第1段内容");
+    expect(second.textContent).toBe("第2段内容");
+    expect(sentPayloads).toHaveLength(1);
+  });
+
+  it("restores again after replacing a new selection from the original phase", async () => {
+    const { controller } = createHarness();
+    const [first, second]: HTMLElement[] = buildPage(2);
+    const { toggle: trigger } = createSelectionTrigger({ controller, pageRoot: document.body });
+
+    selectNodes([firstText(first)]);
+    await trigger();
+    window.getSelection()?.removeAllRanges();
+    await trigger();
+    selectNodes([firstText(first), firstText(second)]);
+    await trigger();
+    expect(document.querySelectorAll("[data-careless-fragment]")).toHaveLength(2);
+    window.getSelection()?.removeAllRanges();
+    await trigger();
+
+    expect(first.textContent).toBe("第1段内容");
+    expect(second.textContent).toBe("第2段内容");
+    await trigger();
+    expect(document.querySelectorAll("[data-careless-fragment]")).toHaveLength(2);
+    await trigger();
+    expect(document.querySelectorAll("[data-careless-fragment]")).toHaveLength(0);
   });
 
   it("reshow with cache miss keeps paragraphs restored and drops them from reshow set", async () => {
@@ -189,7 +236,7 @@ describe("createSelectionTrigger cumulative state machine", () => {
       loadSettings: async () => ({ ...getDefaultSettings(), enabled: true }),
     });
     const [first]: HTMLElement[] = buildPage(1);
-    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+    const { toggle: trigger } = createSelectionTrigger({ controller, pageRoot: document.body });
 
     selectNodes([firstText(first)]);
     await trigger();
@@ -203,6 +250,9 @@ describe("createSelectionTrigger cumulative state machine", () => {
     expect(first.textContent).toBe("第1段内容");
     expect(reshowPayloads).toHaveLength(1);
     expect(document.querySelector(".careless-translate-spinner")).toBeNull();
+    await trigger();
+    await trigger();
+    expect(reshowPayloads).toHaveLength(1);
   });
 
   it("replace failure keeps the paragraph out of the accumulate set", async () => {
@@ -212,7 +262,7 @@ describe("createSelectionTrigger cumulative state machine", () => {
       loadSettings: async () => ({ ...getDefaultSettings(), enabled: true }),
     });
     const [first]: HTMLElement[] = buildPage(1);
-    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+    const { toggle: trigger } = createSelectionTrigger({ controller, pageRoot: document.body });
 
     selectNodes([firstText(first)]);
     await trigger();
@@ -227,7 +277,7 @@ describe("createSelectionTrigger cumulative state machine", () => {
   it("selection over a non-replaceable region does nothing", async () => {
     const { controller, sendMessage } = createHarness();
     document.body.innerHTML = "<article><p>正文</p></article>";
-    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+    const { toggle: trigger } = createSelectionTrigger({ controller, pageRoot: document.body });
     const paragraph: HTMLElement = document.querySelector("p")!;
     const range: Range = document.createRange();
 
@@ -244,7 +294,7 @@ describe("createSelectionTrigger cumulative state machine", () => {
   it("remembered region dies when its containers leave the DOM", async () => {
     const { controller, sendMessage } = createHarness();
     const [first]: HTMLElement[] = buildPage(1);
-    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+    const { toggle: trigger } = createSelectionTrigger({ controller, pageRoot: document.body });
 
     selectNodes([firstText(first)]);
     await trigger();
@@ -257,11 +307,28 @@ describe("createSelectionTrigger cumulative state machine", () => {
     expect(sendMessage).toHaveBeenCalledTimes(1);
   });
 
+  it("starts a new selection with replacement when the old group has left the DOM", async () => {
+    const { controller, sentPayloads } = createHarness();
+    const [first, second]: HTMLElement[] = buildPage(2);
+    const { toggle: trigger } = createSelectionTrigger({ controller, pageRoot: document.body });
+
+    selectNodes([firstText(first)]);
+    await trigger();
+    first.remove();
+    selectNodes([firstText(second)]);
+    await trigger();
+
+    expect(second.querySelector("[data-careless-fragment]")).not.toBeNull();
+    expect(sentPayloads).toHaveLength(2);
+    await trigger();
+    expect(second.textContent).toBe("第2段内容");
+  });
+
   it("collectSelectionTextNodes dependency is used for the scan", async () => {
     const { controller, sentPayloads } = createHarness();
     buildPage(1);
     const collectSelectionTextNodes = vi.fn(() => [firstText(document.querySelector("p")!)]);
-    const trigger = createSelectionTrigger({
+    const { toggle: trigger } = createSelectionTrigger({
       controller,
       pageRoot: document.body,
       collectSelectionTextNodes,
@@ -272,5 +339,154 @@ describe("createSelectionTrigger cumulative state machine", () => {
 
     expect(collectSelectionTextNodes).toHaveBeenCalledTimes(1);
     expect(sentPayloads).toHaveLength(1);
+  });
+
+  it("restores and reshows dynamically replaced paragraphs with the selected group", async () => {
+    const { controller, sentPayloads, reshowPayloads } = createHarness();
+    const [first]: HTMLElement[] = buildPage(1);
+    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+
+    selectNodes([firstText(first)]);
+    await trigger.toggle();
+    const dynamic: HTMLParagraphElement = document.createElement("p");
+    dynamic.textContent = "动态段落内容";
+    first.after(dynamic);
+    await trigger.replaceDynamicContent([dynamic]);
+    expect(document.querySelectorAll("[data-careless-fragment]")).toHaveLength(2);
+
+    window.getSelection()?.removeAllRanges();
+    await trigger.toggle();
+    expect(first.textContent).toBe("第1段内容");
+    expect(dynamic.textContent).toBe("动态段落内容");
+    // 模拟还原引发的 DOM 观察回调，不得再次自动换词。
+    await trigger.replaceDynamicContent([first, dynamic]);
+    expect(sentPayloads).toHaveLength(2);
+    expect(document.querySelectorAll("[data-careless-fragment]")).toHaveLength(0);
+
+    await trigger.toggle();
+    expect(reshowPayloads[0]).toHaveLength(2);
+    expect(document.querySelectorAll("[data-careless-fragment]")).toHaveLength(2);
+    await trigger.toggle();
+    expect(document.querySelectorAll("[data-careless-fragment]")).toHaveLength(0);
+  });
+
+  it("leaves dynamically added paragraphs untouched in original mode", async () => {
+    const { controller, sendMessage } = createHarness();
+    const [first]: HTMLElement[] = buildPage(1);
+    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+    const dynamic: HTMLParagraphElement = document.createElement("p");
+    dynamic.textContent = "动态段落内容";
+    first.after(dynamic);
+
+    await trigger.replaceDynamicContent([dynamic]);
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(dynamic.textContent).toBe("动态段落内容");
+  });
+
+  it("does not restore replacements outside the remembered group", async () => {
+    const { controller } = createHarness();
+    const [first, second]: HTMLElement[] = buildPage(2);
+    const { toggle: trigger } = createSelectionTrigger({ controller, pageRoot: document.body });
+    applyReplacementPlan(second, [{ source: "第2", target: "outside" }]);
+
+    selectNodes([firstText(first)]);
+    await trigger();
+    window.getSelection()?.removeAllRanges();
+    await trigger();
+
+    expect(first.textContent).toBe("第1段内容");
+    expect(second.querySelector("[data-careless-fragment]")).not.toBeNull();
+  });
+
+  it("keeps the third press queued while a cancelled first request finishes", async () => {
+    const { controller, sendMessage, reshowPayloads } = createHarness();
+    const [first]: HTMLElement[] = buildPage(1);
+    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+    let resolveResponse!: (value: ReplacementResponse) => void;
+    const response: Promise<ReplacementResponse> = new Promise((resolve) => {
+      resolveResponse = resolve;
+    });
+    sendMessage.mockImplementationOnce(async () => response);
+
+    selectNodes([firstText(first)]);
+    const firstPress: Promise<void> = trigger.toggle();
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
+    window.getSelection()?.removeAllRanges();
+    await trigger.toggle();
+    const spinnerAfterRestore: Element | null = document.querySelector(".careless-translate-spinner");
+    const thirdPress: Promise<void> = trigger.toggle();
+
+    resolveResponse({
+      paragraphs: [{ paragraphId: "p-001", replacements: [{ source: "第1", target: "english" }] }],
+    });
+    await Promise.all([firstPress, thirdPress]);
+
+    expect(spinnerAfterRestore).toBeNull();
+    expect(first.querySelector("[data-careless-fragment]")).not.toBeNull();
+    expect(reshowPayloads).toHaveLength(1);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    await trigger.toggle();
+    expect(first.textContent).toBe("第1段内容");
+  });
+
+  it("keeps original text after four rapid presses and can reshow on the fifth", async () => {
+    const { controller, sendMessage } = createHarness();
+    const [first]: HTMLElement[] = buildPage(1);
+    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+    let resolveResponse!: (value: ReplacementResponse) => void;
+    const response: Promise<ReplacementResponse> = new Promise((resolve) => {
+      resolveResponse = resolve;
+    });
+    sendMessage.mockImplementationOnce(async () => response);
+
+    selectNodes([firstText(first)]);
+    const firstPress: Promise<void> = trigger.toggle();
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
+    window.getSelection()?.removeAllRanges();
+    await trigger.toggle();
+    const thirdPress: Promise<void> = trigger.toggle();
+    await trigger.toggle();
+    resolveResponse({
+      paragraphs: [{ paragraphId: "p-001", replacements: [{ source: "第1", target: "english" }] }],
+    });
+    await Promise.all([firstPress, thirdPress]);
+
+    expect(first.textContent).toBe("第1段内容");
+    expect(sendMessage).toHaveBeenCalledOnce();
+    await trigger.toggle();
+    expect(first.querySelector("[data-careless-fragment]")).not.toBeNull();
+    await trigger.toggle();
+    expect(first.textContent).toBe("第1段内容");
+  });
+
+  it("keeps dynamic replacement enabled after an explicit whole-page mixed mode", async () => {
+    const { controller } = createHarness();
+    const [first]: HTMLElement[] = buildPage(1);
+    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+    await trigger.setPageMode("mixed");
+    const dynamic: HTMLParagraphElement = document.createElement("p");
+    dynamic.textContent = "动态段落内容";
+    first.after(dynamic);
+    await trigger.replaceDynamicContent([dynamic]);
+
+    expect(document.querySelectorAll("[data-careless-fragment]")).toHaveLength(2);
+    await trigger.toggle();
+    expect(document.querySelectorAll("[data-careless-fragment]")).toHaveLength(0);
+    await trigger.toggle();
+    expect(document.querySelectorAll("[data-careless-fragment]")).toHaveLength(2);
+  });
+
+  it("an explicit original mode stops dynamic replacement and preserves the remembered group", async () => {
+    const { controller, sentPayloads } = createHarness();
+    const [first]: HTMLElement[] = buildPage(1);
+    const trigger = createSelectionTrigger({ controller, pageRoot: document.body });
+    await trigger.setPageMode("mixed");
+    await trigger.setPageMode("original");
+    await trigger.replaceDynamicContent([first]);
+
+    expect(first.textContent).toBe("第1段内容");
+    expect(sentPayloads).toHaveLength(1);
+    await trigger.toggle();
+    expect(first.querySelector("[data-careless-fragment]")).not.toBeNull();
   });
 });
